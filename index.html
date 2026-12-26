@@ -1,0 +1,1751 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0056D2" />
+  <title>Guru Wali Ku - E-Monitoring & Pembinaan Siswa</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            primary: '#0056D2',
+            primaryContainer: '#D9E2FF',
+            secondary: '#575E71',
+            secondaryContainer: '#DBE2F9',
+            error: '#BA1A1A',
+            surface: '#FEFBFF',
+          },
+          fontFamily: { sans: ['Inter', 'sans-serif'] }
+        }
+      }
+    }
+  </script>
+  <!-- Library CDN: Supabase, jsPDF, AutoTable, Lucide Icons -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="./config.js"></script>
+  <style>
+    body { font-family: 'Inter', sans-serif; background-color: #FEFBFF; -webkit-tap-highlight-color: transparent; }
+    .dark body { background-color: #0F172A; color: #F1F5F9; }
+    .m3-card { background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.04); }
+    .dark .m3-card { background: #1E293B; border-color: #334155; }
+    .field-empty { border-color: #EF4444 !important; background-color: #FEF2F2 !important; }
+    .dark .field-empty { border-color: #F87171 !important; background-color: rgba(239,68,68,0.12) !important; }
+    .hide-scrollbar::-webkit-scrollbar { display: none; }
+    .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .app-container { max-width: 960px; margin: 0 auto; min-height: 100vh; display: flex; flex-direction: column; }
+    @media (min-width: 768px) {
+      .bottom-nav-wrap { max-width: 960px; left: 50%; transform: translateX(-50%); border-radius: 20px 20px 0 0; }
+    }
+    .modal-backdrop { position: fixed; inset: 0; background: rgba(15,23,42,0.55); z-index: 60; display: flex; align-items: center; justify-content: center; padding: 16px; backdrop-filter: blur(2px); }
+    .modal-box { width: 100%; max-width: 560px; max-height: 90vh; overflow-y: auto; border-radius: 20px; }
+  </style>
+</head>
+<body class="text-slate-800 antialiased">
+
+  <!-- TOAST NOTIFICATION -->
+  <div id="toast" class="fixed top-4 left-1/2 -translate-x-1/2 z-[100] hidden px-4 py-2.5 rounded-full shadow-lg text-sm font-medium text-white bg-slate-900 dark:bg-primary transition-all"></div>
+
+  <!-- IMAGE VIEWER FULLSCREEN (ZOOM & PAN) -->
+  <div id="imgViewer" class="fixed inset-0 bg-black/95 z-[90] hidden flex-col">
+    <div class="flex items-center justify-between p-4 text-white">
+      <div class="flex gap-2">
+        <button onclick="zoomImg(0.25)" class="p-2 rounded-full bg-white/15 hover:bg-white/25"><i data-lucide="zoom-in" class="w-5 h-5"></i></button>
+        <button onclick="zoomImg(-0.25)" class="p-2 rounded-full bg-white/15 hover:bg-white/25"><i data-lucide="zoom-out" class="w-5 h-5"></i></button>
+        <button onclick="resetImgZoom()" class="px-3 py-2 rounded-full bg-white/15 text-xs font-medium">Reset</button>
+      </div>
+      <button onclick="closeImgViewer()" class="p-2 rounded-full bg-white/15 hover:bg-white/25"><i data-lucide="x" class="w-6 h-6"></i></button>
+    </div>
+    <div class="flex-1 overflow-auto flex items-center justify-center p-4" onclick="if(event.target===this) closeImgViewer()">
+      <img id="imgViewerTarget" src="" class="max-w-full max-h-full transition-transform duration-150 origin-center rounded" />
+    </div>
+  </div>
+
+  <!-- MODAL ROOT -->
+  <div id="modalRoot"></div>
+
+  <!-- APP ROOT -->
+  <div id="app" class="app-container"></div>
+
+<script>
+// =====================================================================
+// 1. KONSTANTA, LOGO & HELPER UMUM
+// =====================================================================
+const APP_LOGO_SVG = `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%230056D2'/%3E%3Cpath d='M50 22L18 39l32 17 32-17-32-17zm-20 24v16c0 8 9 14 20 14s20-6 20-14V46L50 56 30 46z' fill='%23FFFFFF'/%3E%3C/svg%3E`;
+
+const OPTIONS = {
+  jenisKelamin: ['Laki-Laki', 'Perempuan'],
+  tinggalBersama: ['Orang tua', 'Saudara/Wali', 'Asrama', 'Kost', 'Lain-lain'],
+  pendidikan: ['SD Sederajat', 'SMP Sederajat', 'SMA Sederajat', 'D III', 'S 1/D IV', 'S 2', 'S 3', 'Tidak ada'],
+  penghasilan: ['< Rp.1.000.000', 'Rp.1.000.000 - Rp.3.000.000', '> Rp.3.000.000 - Rp.5.000.000', '> Rp.5.000.000', 'Tidak Tetap'],
+  statusOrtu: ['Hidup', 'Meninggal'],
+  hubunganSaudara: ['Kaka', 'Adik'],
+  ruangBelajar: ['Kamar Sendiri', 'Bergabung dengan Keluarga', 'Lain-lain'],
+  berangkatDengan: ['Jalan Kaki', 'Sepeda', 'Motor Sendiri', 'Angkutan Umum/Ojek', 'Diantar Orang tua'],
+  fasilitas: ['Meja Belajar', 'Buku Pelajaran', 'Internet/WIFI', 'Smart Phone', 'Komputer/Leptop'],
+  masalahBelajar: [
+    'Sukar menangkap pada pelajaran tertentu',
+    'sukar menagkap pada semua pelajaran',
+    'Kurang dapat Konsentrai',
+    'Lekas Lupa',
+    'Sering melamun',
+    'Kurang dapat membagi waktu',
+    'Kurang dapat memahami penjelasan guru',
+    'Gelisah menghadapi pelajaran tertentu/ulangan'
+  ],
+  kesukaranCita: [
+    'Keuangan',
+    'Tranportasi',
+    'Kondisi Perumahan',
+    'Kemampuan Belajar',
+    'Keadaan Kesehatan',
+    'Kekhawatitan masa depan',
+    'Pergaulan yang mengganggu',
+    'Pikiran yang mengganggu'
+  ]
+};
+
+function uid(prefix = 'id') {
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function getCurrentAcademicYearStart() {
+  const d = new Date();
+  return d.getMonth() >= 6 ? d.getFullYear() : d.getFullYear() - 1;
+}
+
+function getAcademicYearOptions() {
+  const cur = getCurrentAcademicYearStart();
+  const years = [];
+  for (let y = cur - 5; y <= cur + 5; y++) years.push(y);
+  return years;
+}
+
+function showToast(msg, duration = 2600) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.remove('hidden');
+  clearTimeout(window._toastTimer);
+  window._toastTimer = setTimeout(() => el.classList.add('hidden'), duration);
+}
+
+function escapeHtml(str) {
+  if (str === null || str === undefined) return '';
+  return String(str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+}
+
+function formatNow() {
+  const d = new Date();
+  return d.toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+// Kompresi gambar Canvas -> JPEG quality 0.6
+function compressImage(file, maxWidth = 1024, quality = 0.6) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        let w = img.width, h = img.height;
+        if (w > maxWidth) { h = Math.round((h * maxWidth) / w); w = maxWidth; }
+        canvas.width = w; canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.onerror = reject;
+      img.src = e.target.result;
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+// Image Viewer
+let _viewerScale = 1;
+function openImgViewer(src) {
+  if (!src) return;
+  _viewerScale = 1;
+  const target = document.getElementById('imgViewerTarget');
+  target.src = src;
+  target.style.transform = 'scale(1)';
+  document.getElementById('imgViewer').classList.remove('hidden');
+  document.getElementById('imgViewer').classList.add('flex');
+}
+function closeImgViewer() {
+  document.getElementById('imgViewer').classList.add('hidden');
+  document.getElementById('imgViewer').classList.remove('flex');
+}
+function zoomImg(delta) {
+  _viewerScale = Math.min(4, Math.max(0.5, _viewerScale + delta));
+  document.getElementById('imgViewerTarget').style.transform = `scale(${_viewerScale})`;
+}
+function resetImgZoom() { _viewerScale = 1; document.getElementById('imgViewerTarget').style.transform = 'scale(1)'; }
+
+// =====================================================================
+// 2. INDEXEDDB OFFLINE-FIRST ENGINE & SUPABASE SYNC
+// =====================================================================
+const DB_NAME = 'GuruWaliKuDB';
+const DB_VERSION = 1;
+const STORES = ['users', 'siswa', 'catatan_pembinaan', 'forum_posts', 'print_settings', 'sync_queue'];
+
+let _idb = null;
+function openIDB() {
+  return new Promise((resolve, reject) => {
+    if (_idb) return resolve(_idb);
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = (e) => {
+      const db = e.target.result;
+      STORES.forEach(s => {
+        if (!db.objectStoreNames.contains(s)) db.createObjectStore(s, { keyPath: 'id' });
+      });
+    };
+    req.onsuccess = (e) => { _idb = e.target.result; resolve(_idb); };
+    req.onerror = (e) => reject(e.target.error);
+  });
+}
+
+async function idbGetAll(storeName) {
+  const db = await openIDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readonly');
+    const req = tx.objectStore(storeName).getAll();
+    req.onsuccess = () => resolve(req.result || []);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function idbPut(storeName, obj) {
+  const db = await openIDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readwrite');
+    tx.objectStore(storeName).put(obj);
+    tx.oncomplete = () => resolve(obj);
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+async function idbDelete(storeName, id) {
+  const db = await openIDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readwrite');
+    tx.objectStore(storeName).delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+let sb = null;
+if (window.APP_CONFIG && window.APP_CONFIG.isConfigured() && window.supabase) {
+  sb = window.supabase.createClient(window.APP_CONFIG.SUPABASE_URL, window.APP_CONFIG.SUPABASE_ANON_KEY);
+}
+
+// Seed data awal lokal jika IndexedDB kosong
+async function seedLocalIfEmpty() {
+  const users = await idbGetAll('users');
+  if (users.length === 0) {
+    await idbPut('users', { id: 'guru-001', username: 'guru', password: '123', role: 'Guru', name: "Alma'ruf Putra, S.Pd", guru_id: 'guru-default-01' });
+  }
+  const settings = await idbGetAll('print_settings');
+  if (settings.length === 0) {
+    await idbPut('print_settings', {
+      id: 'ps-001',
+      guru_id: 'guru-default-01',
+      logo_left: '',
+      logo_right: '',
+      nama_waka: 'Drs. H. Ahmad Fauzi',
+      nip_waka: '19700101 199512 1 001',
+      nip_guru: '19920510 202012 1 002',
+      nama_instansi_baris1: 'PEMERINTAH PROVINSI JAMBI',
+      nama_instansi_baris2: 'DINAS PENDIDIKAN',
+      nama_sekolah: 'SMA NEGERI 2 KERINCI',
+      kota_ttd: 'Kerinci'
+    });
+  }
+  const siswa = await idbGetAll('siswa');
+  if (siswa.length === 0 && !sb) {
+    const y = getCurrentAcademicYearStart();
+    await idbPut('siswa', {
+      id: 'siswa-demo-01', guru_id: 'guru-default-01', nisn: '0081234567', nama: 'Budi Santoso',
+      kelas: 'X IPA 1', password: '123', foto: '', tahun_ajaran_awal: y, tahun_ajaran_akhir: y + 1,
+      nama_panggilan: 'Budi', tempat_lahir: 'Sungai Penuh', tanggal_lahir: '2009-04-12', jenis_kelamin: 'Laki-Laki',
+      agama: 'Islam', golongan_darah: 'O', alamat: 'Jl. Depati Parbo, Kerinci', tinggal_bersama: 'Orang tua',
+      no_hp: '081234567890', asal_sekolah: 'SMPN 1 Kerinci', tahun_diterima: String(y), diterima_di_kelas: 'X',
+      nama_ayah: 'Santoso', status_ayah: 'Hidup', nama_ibu: 'Siti Aminah', status_ibu: 'Hidup',
+      saudara_kandung: [{ nama: 'Rina Santoso', hubungan: 'Kaka', jenis_kelamin: 'Perempuan', umur: '20', pekerjaan: 'Mahasiswa' }],
+      prestasi: [{ nama_prestasi: 'Olimpiade Matematika', juara: 'Juara 1 Kabupaten', tahun: String(y) }],
+      rapor_smt1: [], rapor_smt2: [], rapor_smt3: [], rapor_smt4: [], rapor_smt5: [], rapor_smt6: [], dokumen_lain: [],
+      fasilitas_belajar: ['Meja Belajar', 'Buku Pelajaran', 'Smart Phone'], masalah_belajar: [], kesukaran_cita_cita: []
+    });
+  }
+}
+
+async function enqueueSync(table, action, record) {
+  await idbPut('sync_queue', { id: uid('sq'), table, action, record, created_at: Date.now() });
+  updateSyncBadge();
+}
+
+async function uploadMediaIfBase64(dataUrl, folder = 'uploads') {
+  if (!dataUrl || !dataUrl.startsWith('data:image') || !sb || !navigator.onLine) return dataUrl;
+  try {
+    const res = await fetch(dataUrl);
+    const blob = await res.blob();
+    const path = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2,7)}.jpg`;
+    const { error } = await sb.storage.from(window.APP_CONFIG.STORAGE_BUCKET).upload(path, blob, { contentType: 'image/jpeg', upsert: true });
+    if (error) return dataUrl;
+    const { data } = sb.storage.from(window.APP_CONFIG.STORAGE_BUCKET).getPublicUrl(path);
+    return data?.publicUrl || dataUrl;
+  } catch { return dataUrl; }
+}
+
+let _isSyncing = false;
+async function syncNow(silent = false) {
+  if (!sb || !navigator.onLine || _isSyncing) {
+    if (!silent && !sb) showToast('Mode Lokal (Supabase belum dikonfigurasi di config.js)');
+    else if (!silent && !navigator.onLine) showToast('Anda sedang Offline');
+    return;
+  }
+  _isSyncing = true;
+  state.syncStatus = 'syncing';
+  updateSyncBadge();
+  try {
+    const queue = (await idbGetAll('sync_queue')).sort((a, b) => a.created_at - b.created_at);
+    for (const item of queue) {
+      if (item.action === 'upsert') {
+        const rec = { ...item.record };
+        if (rec.foto) rec.foto = await uploadMediaIfBase64(rec.foto, 'foto');
+        if (rec.photo) rec.photo = await uploadMediaIfBase64(rec.photo, 'forum');
+        if (rec.foto1) rec.foto1 = await uploadMediaIfBase64(rec.foto1, 'catatan');
+        if (rec.foto2) rec.foto2 = await uploadMediaIfBase64(rec.foto2, 'catatan');
+        if (rec.logo_left) rec.logo_left = await uploadMediaIfBase64(rec.logo_left, 'kop');
+        if (rec.logo_right) rec.logo_right = await uploadMediaIfBase64(rec.logo_right, 'kop');
+        await sb.from(item.table).upsert(rec);
+        await idbPut(item.table, rec);
+      } else if (item.action === 'delete') {
+        await sb.from(item.table).delete().eq('id', item.record.id);
+      }
+      await idbDelete('sync_queue', item.id);
+    }
+    // Pull terbaru dari Supabase
+    const tables = ['users', 'siswa', 'catatan_pembinaan', 'forum_posts', 'print_settings'];
+    for (const t of tables) {
+      const { data, error } = await sb.from(t).select('*');
+      if (!error && Array.isArray(data)) {
+        for (const row of data) await idbPut(t, row);
+      }
+    }
+    await loadAllStateFromIDB();
+    if (!silent) showToast('Sinkronisasi berhasil!');
+  } catch (err) {
+    if (!silent) showToast('Gagal sinkronisasi: ' + err.message);
+  } finally {
+    _isSyncing = false;
+    state.syncStatus = navigator.onLine ? 'online' : 'offline';
+    updateSyncBadge();
+    render();
+  }
+}
+
+// =====================================================================
+// 3. STATE APLIKASI
+// =====================================================================
+const state = {
+  user: JSON.parse(localStorage.getItem('gwk_session') || 'null'),
+  dark: localStorage.getItem('gwk_dark') === '1',
+  syncStatus: navigator.onLine ? 'online' : 'offline',
+  pendingCount: 0,
+  tab: 'forum', // forum | siswa | laporan | profil | catatan | dokumen
+  view: 'home', // home | manage_siswa | detail_siswa
+  selectedYear: getCurrentAcademicYearStart(),
+  selectedSiswaId: null,
+  detailTab: 'profil',
+  editProfilMode: false,
+  editDokumenMode: false,
+  openAccordion: { p1: true },
+  expandedComments: {},
+  // Data collections
+  users: [],
+  siswa: [],
+  catatan: [],
+  forum: [],
+  printSettings: null,
+  // Login form state
+  showPass: false,
+  // Laporan state
+  repKategori: 'Profil',
+  repSiswaId: 'ALL',
+  showKopConfig: false
+};
+
+if (state.dark) document.documentElement.classList.add('dark');
+
+async function loadAllStateFromIDB() {
+  state.users = await idbGetAll('users');
+  state.siswa = (await idbGetAll('siswa')).sort((a, b) => (a.nama || '').localeCompare(b.nama || ''));
+  state.catatan = (await idbGetAll('catatan_pembinaan')).sort((a, b) => (b.tanggal || '').localeCompare(a.tanggal || ''));
+  state.forum = (await idbGetAll('forum_posts')).sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+  const ps = await idbGetAll('print_settings');
+  const gId = state.user?.guru_id || 'guru-default-01';
+  state.printSettings = ps.find(p => p.guru_id === gId) || ps[0] || {};
+  const q = await idbGetAll('sync_queue');
+  state.pendingCount = q.length;
+}
+
+async function updateSyncBadge() {
+  const q = await idbGetAll('sync_queue');
+  state.pendingCount = q.length;
+  const el = document.getElementById('syncStatusBadge');
+  if (!el) return;
+  if (_isSyncing) {
+    el.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span> Menyinkronkan`;
+  } else if (!navigator.onLine) {
+    el.innerHTML = `<span class="w-2 h-2 rounded-full bg-red-500"></span> Offline${state.pendingCount ? ` (${state.pendingCount})` : ''}`;
+  } else {
+    el.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500"></span> Online${state.pendingCount ? ` (${state.pendingCount})` : ''}`;
+  }
+}
+
+window.addEventListener('online', () => { state.syncStatus = 'online'; updateSyncBadge(); syncNow(true); });
+window.addEventListener('offline', () => { state.syncStatus = 'offline'; updateSyncBadge(); });
+
+// =====================================================================
+// 4. PERHITUNGAN PERSENTASE KELENGKAPAN PROFIL
+// =====================================================================
+function filled(v) {
+  if (Array.isArray(v)) return v.length > 0;
+  return v !== null && v !== undefined && String(v).trim() !== '';
+}
+
+function calcProfileCompletion(s) {
+  if (!s) return 0;
+  const pribadi = ['nama', 'nama_panggilan', 'tempat_lahir', 'tanggal_lahir', 'jenis_kelamin', 'golongan_darah', 'agama', 'alamat', 'tinggal_bersama', 'no_hp', 'asal_sekolah', 'tahun_diterima', 'diterima_di_kelas'];
+  const ayah = ['nama_ayah', 'tempat_lahir_ayah', 'tanggal_lahir_ayah', 'agama_ayah', 'pendidikan_ayah', 'pekerjaan_ayah', 'penghasilan_ayah', 'no_hp_ayah', 'alamat_ayah', 'status_ayah'];
+  const ibu = ['nama_ibu', 'tempat_lahir_ibu', 'tanggal_lahir_ibu', 'agama_ibu', 'pendidikan_ibu', 'pekerjaan_ibu', 'penghasilan_ibu', 'no_hp_ibu', 'alamat_ibu', 'status_ibu'];
+  const wali = s.tinggal_bersama === 'Orang tua' ? [] : ['nama_wali', 'tempat_lahir_wali', 'tanggal_lahir_wali', 'hubungan_keluarga_wali', 'agama_wali', 'pendidikan_wali', 'pekerjaan_wali', 'penghasilan_wali', 'no_hp_wali', 'alamat_wali'];
+  const tinggal = ['jarak_sekolah', 'kondisi_ruang_belajar', 'berangkat_sekolah_dengan', 'waktu_belajar', 'fasilitas_belajar'];
+  const cita = ['penyakit', 'masalah_belajar', 'cita_cita', 'kesukaran_cita_cita', 'aktivitas_luar_sekolah', 'hobi'];
+  const all = [...pribadi, ...ayah, ...ibu, ...wali, ...tinggal, ...cita];
+  const done = all.filter(k => filled(s[k])).length;
+  return Math.round((done / all.length) * 100);
+}
+
+function calcSectionPercent(s, keys) {
+  if (!keys.length) return 100;
+  const done = keys.filter(k => filled(s[k])).length;
+  return Math.round((done / keys.length) * 100);
+}
+
+// =====================================================================
+// 5. RENDER UTAMA
+// =====================================================================
+function render() {
+  const app = document.getElementById('app');
+  if (!state.user) {
+    app.innerHTML = renderLogin();
+  } else {
+    app.innerHTML = `
+      ${renderHeader()}
+      <main class="flex-1 px-4 pt-3 pb-24">
+        ${renderMainContent()}
+      </main>
+      ${renderBottomNav()}
+    `;
+  }
+  lucide.createIcons();
+  updateSyncBadge();
+}
+
+function renderLogin() {
+  return `
+    <div class="min-h-screen flex flex-col items-center justify-center px-6 py-10">
+      <div class="w-full max-w-sm m3-card p-6 space-y-5">
+        <div class="text-center space-y-2">
+          <img src="${APP_LOGO_SVG}" class="w-16 h-16 mx-auto rounded-2xl shadow-md" />
+          <h1 class="text-2xl font-bold text-primary">Guru Wali Ku</h1>
+          <p class="text-xs text-secondary dark:text-slate-400 font-medium">E-Monitoring & Pembinaan Siswa</p>
+        </div>
+        <form onsubmit="handleLogin(event)" class="space-y-4">
+          <div>
+            <label class="block text-xs font-semibold mb-1 text-slate-600 dark:text-slate-300">Username / NISN</label>
+            <input id="loginUser" required placeholder="Contoh: guru atau NISN siswa" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 bg-transparent text-sm focus:outline-none focus:ring-2 focus:ring-primary" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold mb-1 text-slate-600 dark:text-slate-300">Password</label>
+            <div class="relative">
+              <input id="loginPass" type="${state.showPass ? 'text' : 'password'}" required placeholder="Masukkan password" class="w-full px-3.5 py-2.5 pr-10 rounded-xl border border-slate-300 dark:border-slate-600 bg-transparent text-sm focus:outline-none focus:ring-2 focus:ring-primary" />
+              <button type="button" onclick="state.showPass=!state.showPass;render()" class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400">
+                <i data-lucide="${state.showPass ? 'eye-off' : 'eye'}" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </div>
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-primary text-white font-semibold text-sm hover:opacity-95 shadow-sm">Masuk Aplikasi</button>
+        </form>
+        <div class="text-[11px] text-center text-slate-400 bg-slate-50 dark:bg-slate-800/50 rounded-xl p-2.5">
+          Demo Offline: Guru (<b>guru</b> / <b>123</b>) • Siswa (<b>0081234567</b> / <b>123</b>)
+        </div>
+      </div>
+      <p class="mt-6 text-[11px] text-slate-400">${window.APP_CONFIG.APP_COPYRIGHT}</p>
+    </div>
+  `;
+}
+
+function renderHeader() {
+  const greet = state.user.role === 'Guru' ? 'Halo Guru Wali' : 'Halo, Selamat Datang!';
+  return `
+    <header class="sticky top-0 z-40 bg-white/90 dark:bg-slate-900/90 backdrop-blur border-b border-slate-200 dark:border-slate-800 px-4 py-3">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <img src="${APP_LOGO_SVG}" class="w-9 h-9 rounded-xl shrink-0" />
+          <div class="min-w-0">
+            <p class="text-[11px] text-secondary dark:text-slate-400 leading-tight">${greet}</p>
+            <h2 class="text-sm font-bold truncate">${escapeHtml(state.user.name)}</h2>
+          </div>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button onclick="syncNow()" id="syncStatusBadge" class="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700"></button>
+          <button onclick="toggleDark()" class="p-2 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800" title="Mode Gelap"><i data-lucide="${state.dark ? 'sun' : 'moon'}" class="w-4 h-4"></i></button>
+          <button onclick="handleLogout()" class="p-2 rounded-full text-error hover:bg-red-50 dark:hover:bg-red-900/20" title="Keluar"><i data-lucide="log-out" class="w-4 h-4"></i></button>
+        </div>
+      </div>
+    </header>
+  `;
+}
+
+function renderBottomNav() {
+  const isGuru = state.user.role === 'Guru';
+  const items = isGuru
+    ? [
+        { id: 'forum', icon: 'message-square', label: 'Forum' },
+        { id: 'siswa', icon: 'users', label: 'Siswa' },
+        { id: 'laporan', icon: 'file-text', label: 'Laporan' }
+      ]
+    : [
+        { id: 'forum', icon: 'message-square', label: 'Forum' },
+        { id: 'profil', icon: 'user', label: 'Profil' },
+        { id: 'catatan', icon: 'clipboard-list', label: 'Catatan' },
+        { id: 'dokumen', icon: 'folder-open', label: 'Dokumen' }
+      ];
+  return `
+    <nav class="bottom-nav-wrap fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-t border-slate-200 dark:border-slate-800 px-2 py-1.5 flex justify-around">
+      ${items.map(it => {
+        const active = state.tab === it.id;
+        return `
+          <button onclick="switchTab('${it.id}')" class="flex flex-col items-center gap-0.5 px-4 py-1.5 rounded-2xl transition ${active ? 'text-primary' : 'text-slate-500 dark:text-slate-400'}">
+            <div class="px-4 py-1 rounded-full ${active ? 'bg-primaryContainer dark:bg-primary/25' : ''}">
+              <i data-lucide="${it.icon}" class="w-5 h-5"></i>
+            </div>
+            <span class="text-[11px] font-semibold">${it.label}</span>
+          </button>
+        `;
+      }).join('')}
+    </nav>
+  `;
+}
+
+function renderMainContent() {
+  if (state.tab === 'forum') return renderForumTab();
+  if (state.user.role === 'Guru') {
+    if (state.tab === 'siswa') {
+      if (state.view === 'manage_siswa') return renderManageSiswa();
+      if (state.view === 'detail_siswa') return renderDetailSiswa();
+      return renderDaftarSiswa();
+    }
+    if (state.tab === 'laporan') return renderLaporanTab();
+  } else {
+    const mySiswa = state.siswa.find(s => s.id === state.user.id || s.nisn === state.user.username);
+    if (state.tab === 'profil') return mySiswa ? renderProfilTab(mySiswa) : emptyState('Data profil belum tersedia');
+    if (state.tab === 'catatan') return mySiswa ? renderCatatanTab(mySiswa, false) : emptyState('Belum ada catatan');
+    if (state.tab === 'dokumen') return mySiswa ? renderDokumenTab(mySiswa) : emptyState('Belum ada dokumen');
+  }
+  return '';
+}
+
+function emptyState(text) {
+  return `<div class="m3-card p-8 text-center text-sm text-slate-400">${text}</div>`;
+}
+
+// =====================================================================
+// 6. AUTH HANDLERS
+// =====================================================================
+async function handleLogin(e) {
+  e.preventDefault();
+  const u = document.getElementById('loginUser').value.trim();
+  const p = document.getElementById('loginPass').value;
+
+  if (sb && navigator.onLine) {
+    try { await syncNow(true); } catch {}
+  }
+
+  // Cek di tabel users
+  let foundUser = state.users.find(x => x.username.toLowerCase() === u.toLowerCase() && x.password === p);
+  // Cek di tabel siswa (login pakai NISN)
+  if (!foundUser) {
+    const foundSiswa = state.siswa.find(s => s.nisn === u && s.password === p);
+    if (foundSiswa) {
+      foundUser = { id: foundSiswa.id, username: foundSiswa.nisn, role: 'Siswa', name: foundSiswa.nama, guru_id: foundSiswa.guru_id };
+    }
+  }
+  if (!foundUser) return showToast('Username/NISN atau Password salah');
+  state.user = foundUser;
+  localStorage.setItem('gwk_session', JSON.stringify(foundUser));
+  state.tab = 'forum';
+  state.view = 'home';
+  showToast(`Selamat datang, ${foundUser.name}`);
+  render();
+}
+
+function handleLogout() {
+  state.user = null;
+  localStorage.removeItem('gwk_session');
+  render();
+}
+
+function toggleDark() {
+  state.dark = !state.dark;
+  document.documentElement.classList.toggle('dark', state.dark);
+  localStorage.setItem('gwk_dark', state.dark ? '1' : '0');
+  render();
+}
+
+function switchTab(t) {
+  state.tab = t;
+  state.view = 'home';
+  state.editProfilMode = false;
+  state.editDokumenMode = false;
+  render();
+}
+
+// =====================================================================
+// 7. TAB FORUM
+// =====================================================================
+function renderForumTab() {
+  const posts = state.forum.filter(p => p.guru_id === state.user.guru_id);
+  return `
+    <div class="space-y-4">
+      <!-- Trigger Post Baru -->
+      <div class="m3-card p-3 flex items-center gap-3 cursor-pointer" onclick="openPostModal()">
+        <img src="${APP_LOGO_SVG}" class="w-9 h-9 rounded-full" />
+        <div class="flex-1 px-3 py-2 rounded-full bg-slate-100 dark:bg-slate-800 text-sm text-slate-400">Bagikan Informasi atau pertanyaan.</div>
+        <div class="p-2 rounded-full bg-primaryContainer text-primary"><i data-lucide="image-plus" class="w-5 h-5"></i></div>
+      </div>
+
+      ${posts.length === 0 ? emptyState('Belum ada postingan di forum. Mulai diskusi pertama!') : posts.map(p => {
+        const isMine = p.user_id === state.user.id;
+        const comments = Array.isArray(p.comments) ? p.comments : [];
+        const isExp = !!state.expandedComments[p.id];
+        return `
+          <div class="m3-card p-4 space-y-3">
+            <div class="flex items-start justify-between gap-2">
+              <div class="flex items-center gap-2.5">
+                <img src="${p.user_role === 'Guru' ? APP_LOGO_SVG : APP_LOGO_SVG}" class="w-9 h-9 rounded-full object-cover" />
+                <div>
+                  <div class="flex items-center gap-1.5">
+                    <span class="text-sm font-bold">${escapeHtml(p.user_name)}</span>
+                    <span class="text-[10px] px-2 py-0.5 rounded-full ${p.user_role === 'Guru' ? 'bg-primaryContainer text-primary' : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-200'} font-semibold">${p.user_role}</span>
+                  </div>
+                  <p class="text-[11px] text-slate-400">${escapeHtml(p.timestamp)}</p>
+                </div>
+              </div>
+              ${isMine ? `
+                <div class="flex gap-1">
+                  <button onclick="openPostModal('${p.id}')" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500"><i data-lucide="edit-2" class="w-4 h-4"></i></button>
+                  <button onclick="deletePost('${p.id}')" class="p-1.5 rounded-lg hover:bg-red-50 text-error"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                </div>
+              ` : ''}
+            </div>
+            <p class="text-sm whitespace-pre-wrap leading-relaxed">${escapeHtml(p.content)}</p>
+            ${p.photo ? `<img src="${p.photo}" onclick="openImgViewer('${p.photo}')" class="w-full max-h-80 object-cover rounded-xl cursor-zoom-in border border-slate-200 dark:border-slate-700" />` : ''}
+            <div class="pt-2 border-t border-slate-100 dark:border-slate-700">
+              <button onclick="state.expandedComments['${p.id}']=!state.expandedComments['${p.id}'];render()" class="flex items-center gap-1.5 text-xs font-semibold text-primary">
+                <i data-lucide="message-circle" class="w-4 h-4"></i> ${comments.length} Komentar ${isExp ? '(Tutup)' : '(Lihat)'}
+              </button>
+              ${isExp ? `
+                <div class="mt-3 space-y-2.5">
+                  ${comments.map(c => `
+                    <div class="bg-slate-50 dark:bg-slate-800/70 rounded-2xl p-2.5 text-xs">
+                      <div class="flex justify-between items-center mb-1">
+                        <span class="font-bold">${escapeHtml(c.user_name)} <span class="font-normal text-slate-400">• ${c.user_role}</span></span>
+                        ${c.user_id === state.user.id ? `<button onclick="deleteComment('${p.id}','${c.id}')" class="text-error text-[11px]">Hapus</button>` : ''}
+                      </div>
+                      <p class="text-slate-700 dark:text-slate-200">${escapeHtml(c.text)}</p>
+                    </div>
+                  `).join('')}
+                  <form onsubmit="addComment(event,'${p.id}')" class="flex gap-2">
+                    <input id="cmt-${p.id}" required placeholder="Tulis komentar..." class="flex-1 px-3 py-2 rounded-full border border-slate-300 dark:border-slate-600 bg-transparent text-xs focus:outline-none focus:ring-1 focus:ring-primary" />
+                    <button type="submit" class="px-3.5 py-2 rounded-full bg-primary text-white text-xs font-semibold">Kirim</button>
+                  </form>
+                </div>
+              ` : ''}
+            </div>
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
+}
+
+let _postPhotoTemp = '';
+function openPostModal(editId = null) {
+  const existing = editId ? state.forum.find(p => p.id === editId) : null;
+  _postPhotoTemp = existing?.photo || '';
+  document.getElementById('modalRoot').innerHTML = `
+    <div class="modal-backdrop" onclick="if(event.target===this) closeModal()">
+      <div class="m3-card modal-box p-5 space-y-4">
+        <div class="flex justify-between items-center">
+          <h3 class="font-bold text-base">${existing ? 'Edit Postingan' : 'Buat Postingan Baru'}</h3>
+          <button onclick="closeModal()" class="p-1"><i data-lucide="x" class="w-5 h-5"></i></button>
+        </div>
+        <textarea id="postText" rows="4" placeholder="Bagikan informasi atau pertanyaan..." class="w-full p-3 rounded-xl border border-slate-300 dark:border-slate-600 bg-transparent text-sm focus:outline-none focus:ring-2 focus:ring-primary">${escapeHtml(existing?.content || '')}</textarea>
+        <div id="postPhotoPreview">${_postPhotoTemp ? `<div class="relative"><img src="${_postPhotoTemp}" class="w-full max-h-48 object-cover rounded-xl"/><button onclick="_postPhotoTemp='';document.getElementById('postPhotoPreview').innerHTML=''" class="absolute top-2 right-2 bg-black/60 text-white rounded-full p-1"><i data-lucide="x" class="w-4 h-4"></i></button></div>` : ''}</div>
+        <div class="flex justify-between items-center">
+          <label class="flex items-center gap-2 px-3 py-2 rounded-xl bg-secondaryContainer text-primary text-xs font-semibold cursor-pointer">
+            <i data-lucide="image" class="w-4 h-4"></i> Lampirkan Foto
+            <input type="file" accept="image/*" class="hidden" onchange="handlePostPhoto(event)" />
+          </label>
+          <button onclick="savePost('${editId || ''}')" class="px-5 py-2 rounded-xl bg-primary text-white text-sm font-semibold">Simpan</button>
+        </div>
+      </div>
+    </div>
+  `;
+  lucide.createIcons();
+}
+
+async function handlePostPhoto(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  _postPhotoTemp = await compressImage(file);
+  document.getElementById('postPhotoPreview').innerHTML = `<div class="relative"><img src="${_postPhotoTemp}" class="w-full max-h-48 object-cover rounded-xl"/><button onclick="_postPhotoTemp='';document.getElementById('postPhotoPreview').innerHTML=''" class="absolute top-2 right-2 bg-black/60 text-white rounded-full p-1">✕</button></div>`;
+}
+
+async function savePost(editId) {
+  const content = document.getElementById('postText').value.trim();
+  if (!content) return showToast('Isi postingan tidak boleh kosong');
+  const existing = editId ? state.forum.find(p => p.id === editId) : null;
+  const rec = existing
+    ? { ...existing, content, photo: _postPhotoTemp }
+    : {
+        id: uid('post'),
+        guru_id: state.user.guru_id,
+        user_id: state.user.id,
+        user_name: state.user.name,
+        user_role: state.user.role,
+        content,
+        photo: _postPhotoTemp,
+        timestamp: formatNow(),
+        comments: [],
+        created_at: new Date().toISOString()
+      };
+  await idbPut('forum_posts', rec);
+  await enqueueSync('forum_posts', 'upsert', rec);
+  await loadAllStateFromIDB();
+  closeModal();
+  showToast(existing ? 'Postingan diperbarui' : 'Postingan dikirim');
+  render();
+  if (sb && navigator.onLine) syncNow(true);
+}
+
+async function deletePost(id) {
+  if (!confirm('Hapus postingan ini beserta komentarnya?')) return;
+  await idbDelete('forum_posts', id);
+  await enqueueSync('forum_posts', 'delete', { id });
+  await loadAllStateFromIDB();
+  showToast('Postingan dihapus');
+  render();
+}
+
+async function addComment(e, postId) {
+  e.preventDefault();
+  const input = document.getElementById(`cmt-${postId}`);
+  const text = input.value.trim();
+  if (!text) return;
+  const p = state.forum.find(x => x.id === postId);
+  if (!p) return;
+  const comments = [...(Array.isArray(p.comments) ? p.comments : []), {
+    id: uid('cmt'),
+    user_id: state.user.id,
+    user_name: state.user.name,
+    user_role: state.user.role,
+    text,
+    timestamp: formatNow()
+  }];
+  const rec = { ...p, comments };
+  await idbPut('forum_posts', rec);
+  await enqueueSync('forum_posts', 'upsert', rec);
+  await loadAllStateFromIDB();
+  render();
+}
+
+async function deleteComment(postId, cmtId) {
+  const p = state.forum.find(x => x.id === postId);
+  if (!p) return;
+  const rec = { ...p, comments: (p.comments || []).filter(c => c.id !== cmtId) };
+  await idbPut('forum_posts', rec);
+  await enqueueSync('forum_posts', 'upsert', rec);
+  await loadAllStateFromIDB();
+  render();
+}
+
+function closeModal() { document.getElementById('modalRoot').innerHTML = ''; }
+
+// =====================================================================
+// 8. TAB DAFTAR SISWA & KELOLA DATA SISWA (GURU)
+// =====================================================================
+function getFilteredSiswa() {
+  return state.siswa.filter(s =>
+    s.guru_id === state.user.guru_id &&
+    state.selectedYear >= Number(s.tahun_ajaran_awal || 2020) &&
+    state.selectedYear <= Number(s.tahun_ajaran_akhir || 2030)
+  );
+}
+
+function renderDaftarSiswa() {
+  const list = getFilteredSiswa();
+  const years = getAcademicYearOptions();
+  return `
+    <div class="space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 class="text-base font-bold">Daftar Siswa Wali</h3>
+          <p class="text-xs text-slate-400">Menampilkan ${list.length} siswa aktif</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <select onchange="state.selectedYear=Number(this.value);render()" class="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-xs font-semibold">
+            ${years.map(y => `<option value="${y}" ${y === state.selectedYear ? 'selected' : ''}>${y}/${y + 1}</option>`).join('')}
+          </select>
+          <button onclick="state.view='manage_siswa';render()" class="px-3.5 py-2 rounded-xl bg-primary text-white text-xs font-semibold flex items-center gap-1.5">
+            <i data-lucide="settings-2" class="w-4 h-4"></i> Kelola Data
+          </button>
+        </div>
+      </div>
+
+      ${list.length === 0 ? emptyState('Tidak ada siswa pada tahun ajaran ini. Klik "Kelola Data" untuk menambahkan.') : `
+        <div class="grid gap-3 sm:grid-cols-2">
+          ${list.map(s => {
+            const pct = calcProfileCompletion(s);
+            const barColor = pct < 40 ? 'bg-red-500' : pct < 80 ? 'bg-amber-500' : 'bg-emerald-500';
+            const initials = (s.nama || 'S').split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
+            return `
+              <div onclick="state.selectedSiswaId='${s.id}';state.detailTab='profil';state.view='detail_siswa';render()" class="m3-card p-4 cursor-pointer hover:border-primary transition space-y-3">
+                <div class="flex items-center gap-3">
+                  ${s.foto ? `<img src="${s.foto}" class="w-12 h-12 rounded-full object-cover"/>` : `<div class="w-12 h-12 rounded-full bg-primaryContainer text-primary font-bold flex items-center justify-center">${initials}</div>`}
+                  <div class="min-w-0 flex-1">
+                    <h4 class="font-bold text-sm truncate">${escapeHtml(s.nama)}</h4>
+                    <p class="text-xs text-slate-500">${escapeHtml(s.kelas)} • NISN: ${escapeHtml(s.nisn)}</p>
+                  </div>
+                  <i data-lucide="chevron-right" class="w-4 h-4 text-slate-400"></i>
+                </div>
+                <div>
+                  <div class="flex justify-between text-[11px] font-semibold mb-1">
+                    <span class="text-slate-500">Kelengkapan Profil</span>
+                    <span>${pct}%</span>
+                  </div>
+                  <div class="w-full h-2 rounded-full bg-slate-100 dark:bg-slate-700 overflow-hidden">
+                    <div class="h-full ${barColor} rounded-full transition-all" style="width:${pct}%"></div>
+                  </div>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `}
+    </div>
+  `;
+}
+
+function renderManageSiswa() {
+  const list = getFilteredSiswa();
+  const years = getAcademicYearOptions();
+  return `
+    <div class="space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <button onclick="state.view='home';render()" class="flex items-center gap-1 text-sm font-semibold text-primary">
+          <i data-lucide="arrow-left" class="w-4 h-4"></i> Kembali
+        </button>
+        <div class="flex items-center gap-2">
+          <select onchange="state.selectedYear=Number(this.value);render()" class="px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-xs font-semibold">
+            ${years.map(y => `<option value="${y}" ${y === state.selectedYear ? 'selected' : ''}>${y}/${y + 1}</option>`).join('')}
+          </select>
+          <button onclick="openSiswaModal()" class="px-3.5 py-2 rounded-xl bg-primary text-white text-xs font-semibold flex items-center gap-1">
+            <i data-lucide="plus" class="w-4 h-4"></i> Tambah Siswa
+          </button>
+        </div>
+      </div>
+
+      <div class="space-y-2.5">
+        ${list.map(s => `
+          <div class="m3-card p-3.5 flex items-center justify-between gap-3">
+            <div class="min-w-0">
+              <h4 class="font-bold text-sm truncate">${escapeHtml(s.nama)}</h4>
+              <p class="text-xs text-slate-500">${escapeHtml(s.kelas)} • NISN: ${escapeHtml(s.nisn)} • TA ${s.tahun_ajaran_awal}/${s.tahun_ajaran_akhir}</p>
+            </div>
+            <div class="flex gap-1 shrink-0">
+              <button onclick="openSiswaModal('${s.id}')" class="p-2 rounded-lg bg-secondaryContainer text-primary"><i data-lucide="edit-2" class="w-4 h-4"></i></button>
+              <button onclick="deleteSiswa('${s.id}')" class="p-2 rounded-lg bg-red-50 text-error"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function openSiswaModal(editId = null) {
+  const s = editId ? state.siswa.find(x => x.id === editId) : null;
+  const years = getAcademicYearOptions();
+  document.getElementById('modalRoot').innerHTML = `
+    <div class="modal-backdrop" onclick="if(event.target===this) closeModal()">
+      <form onsubmit="saveSiswaModal(event,'${editId || ''}')" class="m3-card modal-box p-5 space-y-3">
+        <div class="flex justify-between items-center">
+          <h3 class="font-bold">${s ? 'Edit Data Siswa' : 'Tambah Siswa Baru'}</h3>
+          <button type="button" onclick="closeModal()"><i data-lucide="x" class="w-5 h-5"></i></button>
+        </div>
+        <div>
+          <label class="text-xs font-semibold">NISN (Digunakan sebagai username login)</label>
+          <input id="smNisn" required value="${escapeHtml(s?.nisn || '')}" class="w-full mt-1 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-transparent text-sm" />
+        </div>
+        <div>
+          <label class="text-xs font-semibold">Nama Lengkap</label>
+          <input id="smNama" required value="${escapeHtml(s?.nama || '')}" class="w-full mt-1 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-transparent text-sm" />
+        </div>
+        <div>
+          <label class="text-xs font-semibold">Kelas</label>
+          <input id="smKelas" required value="${escapeHtml(s?.kelas || '')}" placeholder="Contoh: X IPA 1" class="w-full mt-1 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-transparent text-sm" />
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="text-xs font-semibold">Tahun Ajaran Awal</label>
+            <select id="smAwal" class="w-full mt-1 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-sm">
+              ${years.map(y => `<option value="${y}" ${(s?.tahun_ajaran_awal || state.selectedYear) == y ? 'selected' : ''}>${y}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="text-xs font-semibold">Tahun Ajaran Akhir</label>
+            <select id="smAkhir" class="w-full mt-1 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-sm">
+              ${years.map(y => `<option value="${y}" ${(s?.tahun_ajaran_akhir || state.selectedYear + 1) == y ? 'selected' : ''}>${y}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="text-xs font-semibold">Password Login Siswa</label>
+          <input id="smPass" required value="${escapeHtml(s?.password || '123456')}" class="w-full mt-1 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-transparent text-sm" />
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl border text-sm font-semibold">Batal</button>
+          <button type="submit" class="px-5 py-2 rounded-xl bg-primary text-white text-sm font-semibold">Simpan</button>
+        </div>
+      </form>
+    </div>
+  `;
+  lucide.createIcons();
+}
+
+async function saveSiswaModal(e, editId) {
+  e.preventDefault();
+  const existing = editId ? state.siswa.find(x => x.id === editId) : {};
+  const rec = {
+    ...existing,
+    id: editId || uid('siswa'),
+    guru_id: state.user.guru_id,
+    nisn: document.getElementById('smNisn').value.trim(),
+    nama: document.getElementById('smNama').value.trim(),
+    kelas: document.getElementById('smKelas').value.trim(),
+    tahun_ajaran_awal: Number(document.getElementById('smAwal').value),
+    tahun_ajaran_akhir: Number(document.getElementById('smAkhir').value),
+    password: document.getElementById('smPass').value,
+    tinggal_bersama: existing.tinggal_bersama || 'Orang tua',
+    saudara_kandung: existing.saudara_kandung || [],
+    prestasi: existing.prestasi || [],
+    rapor_smt1: existing.rapor_smt1 || [],
+    rapor_smt2: existing.rapor_smt2 || [],
+    rapor_smt3: existing.rapor_smt3 || [],
+    rapor_smt4: existing.rapor_smt4 || [],
+    rapor_smt5: existing.rapor_smt5 || [],
+    rapor_smt6: existing.rapor_smt6 || [],
+    dokumen_lain: existing.dokumen_lain || [],
+    fasilitas_belajar: existing.fasilitas_belajar || [],
+    masalah_belajar: existing.masalah_belajar || [],
+    kesukaran_cita_cita: existing.kesukaran_cita_cita || []
+  };
+  await idbPut('siswa', rec);
+  await enqueueSync('siswa', 'upsert', rec);
+  await loadAllStateFromIDB();
+  closeModal();
+  showToast('Data siswa disimpan');
+  render();
+}
+
+async function deleteSiswa(id) {
+  if (!confirm('Hapus data siswa ini beserta seluruh catatannya?')) return;
+  await idbDelete('siswa', id);
+  await enqueueSync('siswa', 'delete', { id });
+  await loadAllStateFromIDB();
+  showToast('Siswa dihapus');
+  render();
+}
+
+function renderDetailSiswa() {
+  const s = state.siswa.find(x => x.id === state.selectedSiswaId);
+  if (!s) return emptyState('Siswa tidak ditemukan');
+  return `
+    <div class="space-y-4">
+      <div class="m3-card p-3.5 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <button onclick="state.view='home';state.editProfilMode=false;state.editDokumenMode=false;render()" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"><i data-lucide="arrow-left" class="w-5 h-5"></i></button>
+          <div>
+            <h3 class="font-bold text-sm">${escapeHtml(s.nama)}</h3>
+            <p class="text-[11px] text-slate-500">${escapeHtml(s.kelas)} • NISN: ${escapeHtml(s.nisn)}</p>
+          </div>
+        </div>
+        <select onchange="state.detailTab=this.value;state.editProfilMode=false;state.editDokumenMode=false;render()" class="px-3 py-1.5 rounded-xl bg-primaryContainer text-primary text-xs font-bold">
+          <option value="profil" ${state.detailTab === 'profil' ? 'selected' : ''}>Profil</option>
+          <option value="catatan" ${state.detailTab === 'catatan' ? 'selected' : ''}>Catatan</option>
+          <option value="dokumen" ${state.detailTab === 'dokumen' ? 'selected' : ''}>Dokumen</option>
+        </select>
+      </div>
+      ${state.detailTab === 'profil' ? renderProfilTab(s) : state.detailTab === 'catatan' ? renderCatatanTab(s, true) : renderDokumenTab(s)}
+    </div>
+  `;
+}
+
+// =====================================================================
+// 9. TAB PROFIL SISWA (7 ACCORDION)
+// =====================================================================
+function inputField(label, key, s, type = 'text', opts = null, disabled = false) {
+  const val = s[key] || '';
+  const emptyClass = !disabled && !filled(val) ? 'field-empty' : '';
+  const disAttr = (!state.editProfilMode || disabled) ? 'disabled' : '';
+  if (opts) {
+    return `
+      <div>
+        <label class="text-[11px] font-semibold text-slate-500">${label}</label>
+        <select data-key="${key}" ${disAttr} onchange="updateDraft('${s.id}','${key}',this.value)" class="w-full mt-0.5 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-xs ${emptyClass}">
+          <option value="">-- Pilih --</option>
+          ${opts.map(o => `<option value="${o}" ${val === o ? 'selected' : ''}>${o}</option>`).join('')}
+        </select>
+      </div>
+    `;
+  }
+  if (type === 'textarea') {
+    return `
+      <div>
+        <label class="text-[11px] font-semibold text-slate-500">${label}</label>
+        <textarea data-key="${key}" ${disAttr} oninput="updateDraft('${s.id}','${key}',this.value)" rows="2" class="w-full mt-0.5 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-transparent text-xs ${emptyClass}">${escapeHtml(val)}</textarea>
+      </div>
+    `;
+  }
+  return `
+    <div>
+      <label class="text-[11px] font-semibold text-slate-500">${label}</label>
+      <input type="${type}" data-key="${key}" ${disAttr} value="${escapeHtml(val)}" oninput="updateDraft('${s.id}','${key}',this.value)" class="w-full mt-0.5 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-transparent text-xs ${emptyClass}" />
+    </div>
+  `;
+}
+
+function checkboxGroup(label, key, s, items) {
+  const arr = Array.isArray(s[key]) ? s[key] : [];
+  return `
+    <div>
+      <label class="text-[11px] font-semibold text-slate-500 block mb-1.5">${label}</label>
+      <div class="grid sm:grid-cols-2 gap-1.5">
+        ${items.map(it => {
+          const checked = arr.includes(it);
+          return `
+            <label class="flex items-start gap-2 text-xs p-2 rounded-lg border border-slate-200 dark:border-slate-700 cursor-pointer">
+              <input type="checkbox" ${!state.editProfilMode ? 'disabled' : ''} ${checked ? 'checked' : ''} onchange="toggleDraftArr('${s.id}','${key}','${it.replace(/'/g, "\\'")}')" class="mt-0.5 accent-primary" />
+              <span>${it}</span>
+            </label>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  `;
+}
+
+let _profilDraft = null;
+function startEditProfil(id) {
+  const s = state.siswa.find(x => x.id === id);
+  _profilDraft = JSON.parse(JSON.stringify(s));
+  state.editProfilMode = true;
+  render();
+}
+function cancelEditProfil() { _profilDraft = null; state.editProfilMode = false; render(); }
+function updateDraft(id, key, val) {
+  if (!_profilDraft) return;
+  _profilDraft[key] = val;
+  if (key === 'tinggal_bersama') render(); // Refresh kunci wali
+}
+function toggleDraftArr(id, key, val) {
+  if (!_profilDraft) return;
+  const arr = Array.isArray(_profilDraft[key]) ? _profilDraft[key] : [];
+  _profilDraft[key] = arr.includes(val) ? arr.filter(x => x !== val) : [...arr, val];
+}
+async function saveProfilChanges() {
+  if (!_profilDraft) return;
+  await idbPut('siswa', _profilDraft);
+  await enqueueSync('siswa', 'upsert', _profilDraft);
+  await loadAllStateFromIDB();
+  _profilDraft = null;
+  state.editProfilMode = false;
+  showToast('Profil siswa berhasil disimpan');
+  render();
+}
+async function handleProfilFoto(e, id) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const dataUrl = await compressImage(file, 600, 0.7);
+  if (state.editProfilMode && _profilDraft) {
+    _profilDraft.foto = dataUrl;
+    render();
+  }
+}
+
+function accHeader(id, title, badge) {
+  const open = !!state.openAccordion[id];
+  return `
+    <button type="button" onclick="state.openAccordion['${id}']=!state.openAccordion['${id}'];render()" class="w-full flex items-center justify-between p-4 text-left font-bold text-sm">
+      <span>${title}</span>
+      <div class="flex items-center gap-2">
+        <span class="text-[11px] px-2 py-0.5 rounded-full bg-secondaryContainer text-primary font-semibold">${badge}</span>
+        <i data-lucide="${open ? 'chevron-up' : 'chevron-down'}" class="w-4 h-4"></i>
+      </div>
+    </button>
+  `;
+}
+
+function renderProfilTab(origSiswa) {
+  const s = (state.editProfilMode && _profilDraft && _profilDraft.id === origSiswa.id) ? _profilDraft : origSiswa;
+  const waliLocked = s.tinggal_bersama === 'Orang tua';
+
+  const actionButtons = state.editProfilMode
+    ? `<div class="flex gap-2">
+         <button onclick="saveProfilChanges()" class="flex-1 py-2.5 rounded-xl bg-primary text-white text-sm font-semibold">Simpan Perubahan</button>
+         <button onclick="cancelEditProfil()" class="px-5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold">Batal</button>
+       </div>`
+    : `<button onclick="startEditProfil('${s.id}')" class="w-full py-2.5 rounded-xl bg-primaryContainer text-primary text-sm font-bold flex items-center justify-center gap-2">
+         <i data-lucide="edit" class="w-4 h-4"></i> Ubah Data Profil
+       </button>`;
+
+  const p1Pct = calcSectionPercent(s, ['nama', 'nama_panggilan', 'tempat_lahir', 'tanggal_lahir', 'jenis_kelamin', 'golongan_darah', 'agama', 'alamat', 'tinggal_bersama', 'no_hp', 'asal_sekolah', 'tahun_diterima', 'diterima_di_kelas']);
+  const p2Pct = calcSectionPercent(s, ['nama_ayah', 'tempat_lahir_ayah', 'tanggal_lahir_ayah', 'agama_ayah', 'pendidikan_ayah', 'pekerjaan_ayah', 'penghasilan_ayah', 'no_hp_ayah', 'alamat_ayah', 'status_ayah', 'nama_ibu', 'tempat_lahir_ibu', 'tanggal_lahir_ibu', 'agama_ibu', 'pendidikan_ibu', 'pekerjaan_ibu', 'penghasilan_ibu', 'no_hp_ibu', 'alamat_ibu', 'status_ibu']);
+  const p3Pct = waliLocked ? 'Terkunci' : `${calcSectionPercent(s, ['nama_wali', 'tempat_lahir_wali', 'tanggal_lahir_wali', 'hubungan_keluarga_wali', 'agama_wali', 'pendidikan_wali', 'pekerjaan_wali', 'penghasilan_wali', 'no_hp_wali', 'alamat_wali'])}%`;
+  const p5Pct = calcSectionPercent(s, ['jarak_sekolah', 'kondisi_ruang_belajar', 'berangkat_sekolah_dengan', 'waktu_belajar', 'fasilitas_belajar']);
+  const p6Pct = calcSectionPercent(s, ['penyakit', 'masalah_belajar', 'cita_cita', 'kesukaran_cita_cita', 'aktivitas_luar_sekolah', 'hobi']);
+
+  return `
+    <div class="space-y-3">
+      ${actionButtons}
+
+      <!-- Kartu Foto Profil -->
+      <div class="m3-card p-4 flex items-center gap-4">
+        <div class="relative">
+          <img src="${s.foto || APP_LOGO_SVG}" onclick="openImgViewer('${s.foto || APP_LOGO_SVG}')" class="w-16 h-16 rounded-full object-cover border-2 border-primaryContainer cursor-zoom-in" />
+          ${state.editProfilMode ? `
+            <label class="absolute -bottom-1 -right-1 p-1.5 rounded-full bg-primary text-white cursor-pointer shadow">
+              <i data-lucide="camera" class="w-3.5 h-3.5"></i>
+              <input type="file" accept="image/*" class="hidden" onchange="handleProfilFoto(event,'${s.id}')" />
+            </label>
+          ` : ''}
+        </div>
+        <div>
+          <h3 class="font-bold text-base">${escapeHtml(s.nama)}</h3>
+          <span class="inline-block mt-1 px-2.5 py-0.5 rounded-full bg-primaryContainer text-primary text-xs font-semibold">NISN: ${escapeHtml(s.nisn)}</span>
+        </div>
+      </div>
+
+      <!-- 1. Data Pribadi -->
+      <div class="m3-card overflow-hidden">
+        ${accHeader('p1', '1. Data Pribadi Siswa', `${p1Pct}%`)}
+        ${state.openAccordion.p1 ? `
+          <div class="px-4 pb-4 grid sm:grid-cols-2 gap-3 border-t border-slate-100 dark:border-slate-700 pt-3">
+            ${inputField('Nama Lengkap', 'nama', s)}
+            ${inputField('Nama Panggilan', 'nama_panggilan', s)}
+            ${inputField('Tempat Lahir', 'tempat_lahir', s)}
+            ${inputField('Tanggal Lahir', 'tanggal_lahir', s, 'date')}
+            ${inputField('Jenis Kelamin', 'jenis_kelamin', s, 'text', OPTIONS.jenisKelamin)}
+            ${inputField('Golongan Darah', 'golongan_darah', s)}
+            ${inputField('Agama', 'agama', s)}
+            ${inputField('Tinggal Bersama', 'tinggal_bersama', s, 'text', OPTIONS.tinggalBersama)}
+            ${inputField('Nomor WhatsApp', 'no_hp', s, 'tel')}
+            ${inputField('Asal Sekolah (SMP/MTS)', 'asal_sekolah', s)}
+            ${inputField('Tahun Diterima', 'tahun_diterima', s)}
+            ${inputField('Diterima di Kelas', 'diterima_di_kelas', s)}
+            <div class="sm:col-span-2">${inputField('Alamat Domisili', 'alamat', s, 'textarea')}</div>
+          </div>
+        ` : ''}
+      </div>
+
+      <!-- 2. Identitas Orang Tua -->
+      <div class="m3-card overflow-hidden">
+        ${accHeader('p2', '2. Identitas Orang Tua', `${p2Pct}%`)}
+        ${state.openAccordion.p2 ? `
+          <div class="px-4 pb-4 space-y-4 border-t border-slate-100 dark:border-slate-700 pt-3">
+            <h4 class="font-bold text-xs text-primary">Ayah Kandung</h4>
+            <div class="grid sm:grid-cols-2 gap-3">
+              ${inputField('Nama Ayah', 'nama_ayah', s)}
+              ${inputField('Status', 'status_ayah', s, 'text', OPTIONS.statusOrtu)}
+              ${inputField('Tempat Lahir', 'tempat_lahir_ayah', s)}
+              ${inputField('Tanggal Lahir', 'tanggal_lahir_ayah', s, 'date')}
+              ${inputField('Agama', 'agama_ayah', s)}
+              ${inputField('Pendidikan Terakhir', 'pendidikan_ayah', s, 'text', OPTIONS.pendidikan)}
+              ${inputField('Pekerjaan', 'pekerjaan_ayah', s)}
+              ${inputField('Penghasilan Perbulan', 'penghasilan_ayah', s, 'text', OPTIONS.penghasilan)}
+              ${inputField('Nomor HP/WA', 'no_hp_ayah', s, 'tel')}
+              ${inputField('Alamat', 'alamat_ayah', s)}
+            </div>
+            <h4 class="font-bold text-xs text-primary pt-2">Ibu Kandung</h4>
+            <div class="grid sm:grid-cols-2 gap-3">
+              ${inputField('Nama Ibu', 'nama_ibu', s)}
+              ${inputField('Status', 'status_ibu', s, 'text', OPTIONS.statusOrtu)}
+              ${inputField('Tempat Lahir', 'tempat_lahir_ibu', s)}
+              ${inputField('Tanggal Lahir', 'tanggal_lahir_ibu', s, 'date')}
+              ${inputField('Agama', 'agama_ibu', s)}
+              ${inputField('Pendidikan Terakhir', 'pendidikan_ibu', s, 'text', OPTIONS.pendidikan)}
+              ${inputField('Pekerjaan', 'pekerjaan_ibu', s)}
+              ${inputField('Penghasilan Perbulan', 'penghasilan_ibu', s, 'text', OPTIONS.penghasilan)}
+              ${inputField('Nomor HP/WA', 'no_hp_ibu', s, 'tel')}
+              ${inputField('Alamat', 'alamat_ibu', s)}
+            </div>
+          </div>
+        ` : ''}
+      </div>
+
+      <!-- 3. Identitas Wali -->
+      <div class="m3-card overflow-hidden">
+        ${accHeader('p3', '3. Identitas Wali Murid', p3Pct)}
+        ${state.openAccordion.p3 ? `
+          <div class="px-4 pb-4 border-t border-slate-100 dark:border-slate-700 pt-3">
+            ${waliLocked ? `<div class="mb-3 p-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 text-amber-800 dark:text-amber-200 text-xs flex items-center gap-2"><i data-lucide="lock" class="w-4 h-4 shrink-0"></i> Bagian ini terkunci otomatis karena siswa tinggal bersama Orang tua.</div>` : ''}
+            <div class="grid sm:grid-cols-2 gap-3">
+              ${inputField('Nama Wali', 'nama_wali', s, 'text', null, waliLocked)}
+              ${inputField('Hubungan Keluarga', 'hubungan_keluarga_wali', s, 'text', null, waliLocked)}
+              ${inputField('Tempat Lahir', 'tempat_lahir_wali', s, 'text', null, waliLocked)}
+              ${inputField('Tanggal Lahir', 'tanggal_lahir_wali', s, 'date', null, waliLocked)}
+              ${inputField('Agama', 'agama_wali', s, 'text', null, waliLocked)}
+              ${inputField('Pendidikan Terakhir', 'pendidikan_wali', s, 'text', OPTIONS.pendidikan, waliLocked)}
+              ${inputField('Pekerjaan', 'pekerjaan_wali', s, 'text', null, waliLocked)}
+              ${inputField('Penghasilan Perbulan', 'penghasilan_wali', s, 'text', OPTIONS.penghasilan, waliLocked)}
+              ${inputField('Nomor HP/WA', 'no_hp_wali', s, 'tel', null, waliLocked)}
+              ${inputField('Alamat', 'alamat_wali', s, 'text', null, waliLocked)}
+            </div>
+          </div>
+        ` : ''}
+      </div>
+
+      <!-- 4. Saudara Kandung -->
+      <div class="m3-card overflow-hidden">
+        ${accHeader('p4', '4. Data Saudara Kandung', (s.saudara_kandung || []).length ? 'Ada' : 'Tidak Ada')}
+        ${state.openAccordion.p4 ? `
+          <div class="px-4 pb-4 space-y-2 border-t border-slate-100 dark:border-slate-700 pt-3">
+            ${(s.saudara_kandung || []).map((sd, i) => `
+              <div class="flex justify-between items-center p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 text-xs">
+                <div><b>${escapeHtml(sd.nama)}</b> (${sd.hubungan}, ${sd.jenis_kelamin}, ${sd.umur} thn) — ${escapeHtml(sd.pekerjaan)}</div>
+                ${state.editProfilMode ? `<button onclick="_profilDraft.saudara_kandung.splice(${i},1);render()" class="text-error"><i data-lucide="trash-2" class="w-4 h-4"></i></button>` : ''}
+              </div>
+            `).join('')}
+            ${state.editProfilMode ? `<button onclick="openSaudaraModal()" class="w-full py-2 rounded-xl border border-dashed border-primary text-primary text-xs font-semibold">+ Tambah Saudara</button>` : ''}
+          </div>
+        ` : ''}
+      </div>
+
+      <!-- 5. Tempat Tinggal & Fasilitas -->
+      <div class="m3-card overflow-hidden">
+        ${accHeader('p5', '5. Tempat Tinggal & Fasilitas', `${p5Pct}%`)}
+        ${state.openAccordion.p5 ? `
+          <div class="px-4 pb-4 space-y-3 border-t border-slate-100 dark:border-slate-700 pt-3">
+            <div class="grid sm:grid-cols-2 gap-3">
+              ${inputField('Jarak ke Sekolah', 'jarak_sekolah', s)}
+              ${inputField('Kondisi Ruang Belajar', 'kondisi_ruang_belajar', s, 'text', OPTIONS.ruangBelajar)}
+              ${inputField('Berangkat ke Sekolah', 'berangkat_sekolah_dengan', s, 'text', OPTIONS.berangkatDengan)}
+              ${inputField('Waktu Belajar', 'waktu_belajar', s)}
+            </div>
+            ${checkboxGroup('Fasilitas Belajar', 'fasilitas_belajar', s, OPTIONS.fasilitas)}
+          </div>
+        ` : ''}
+      </div>
+
+      <!-- 6. Kesehatan & Cita-cita -->
+      <div class="m3-card overflow-hidden">
+        ${accHeader('p6', '6. Kesehatan & Cita-cita', `${p6Pct}%`)}
+        ${state.openAccordion.p6 ? `
+          <div class="px-4 pb-4 space-y-3 border-t border-slate-100 dark:border-slate-700 pt-3">
+            <div class="grid sm:grid-cols-2 gap-3">
+              ${inputField('Riwayat Penyakit', 'penyakit', s)}
+              ${inputField('Cita-Cita', 'cita_cita', s)}
+              ${inputField('Aktivitas Luar Sekolah', 'aktivitas_luar_sekolah', s)}
+              ${inputField('Hobi', 'hobi', s)}
+            </div>
+            ${checkboxGroup('Masalah Belajar', 'masalah_belajar', s, OPTIONS.masalahBelajar)}
+            ${checkboxGroup('Kesukaran Mencapai Cita-cita', 'kesukaran_cita_cita', s, OPTIONS.kesukaranCita)}
+          </div>
+        ` : ''}
+      </div>
+
+      <!-- 7. Prestasi Siswa -->
+      <div class="m3-card overflow-hidden">
+        ${accHeader('p7', '7. Prestasi Siswa', (s.prestasi || []).length ? 'Ada' : 'Tidak Ada')}
+        ${state.openAccordion.p7 ? `
+          <div class="px-4 pb-4 space-y-2 border-t border-slate-100 dark:border-slate-700 pt-3">
+            ${(s.prestasi || []).map((pr, i) => `
+              <div class="flex justify-between items-center p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 text-xs">
+                <div><b>${escapeHtml(pr.nama_prestasi)}</b> — ${escapeHtml(pr.juara)} (${escapeHtml(pr.tahun)})</div>
+                ${state.editProfilMode ? `<button onclick="_profilDraft.prestasi.splice(${i},1);render()" class="text-error"><i data-lucide="trash-2" class="w-4 h-4"></i></button>` : ''}
+              </div>
+            `).join('')}
+            ${state.editProfilMode ? `<button onclick="openPrestasiModal()" class="w-full py-2 rounded-xl border border-dashed border-primary text-primary text-xs font-semibold">+ Tambah Prestasi</button>` : ''}
+          </div>
+        ` : ''}
+      </div>
+
+      ${actionButtons}
+    </div>
+  `;
+}
+
+function openSaudaraModal() {
+  document.getElementById('modalRoot').innerHTML = `
+    <div class="modal-backdrop" onclick="if(event.target===this) closeModal()">
+      <form onsubmit="addSaudara(event)" class="m3-card modal-box p-5 space-y-3">
+        <h3 class="font-bold">Tambah Saudara Kandung</h3>
+        <input id="sdNama" required placeholder="Nama Lengkap" class="w-full px-3 py-2 rounded-xl border text-sm bg-transparent" />
+        <select id="sdHub" class="w-full px-3 py-2 rounded-xl border text-sm bg-white dark:bg-slate-800"><option>Kaka</option><option>Adik</option></select>
+        <select id="sdJk" class="w-full px-3 py-2 rounded-xl border text-sm bg-white dark:bg-slate-800"><option>Laki-Laki</option><option>Perempuan</option></select>
+        <input id="sdUmur" required placeholder="Umur" class="w-full px-3 py-2 rounded-xl border text-sm bg-transparent" />
+        <input id="sdKerja" required placeholder="Pekerjaan / Sekolah" class="w-full px-3 py-2 rounded-xl border text-sm bg-transparent" />
+        <div class="flex justify-end gap-2"><button type="button" onclick="closeModal()" class="px-4 py-2 border rounded-xl text-sm">Batal</button><button type="submit" class="px-4 py-2 bg-primary text-white rounded-xl text-sm font-semibold">Tambah</button></div>
+      </form>
+    </div>`;
+}
+function addSaudara(e) {
+  e.preventDefault();
+  _profilDraft.saudara_kandung = [...(_profilDraft.saudara_kandung || []), {
+    nama: document.getElementById('sdNama').value, hubungan: document.getElementById('sdHub').value,
+    jenis_kelamin: document.getElementById('sdJk').value, umur: document.getElementById('sdUmur').value, pekerjaan: document.getElementById('sdKerja').value
+  }];
+  closeModal(); render();
+}
+
+function openPrestasiModal() {
+  document.getElementById('modalRoot').innerHTML = `
+    <div class="modal-backdrop" onclick="if(event.target===this) closeModal()">
+      <form onsubmit="addPrestasi(event)" class="m3-card modal-box p-5 space-y-3">
+        <h3 class="font-bold">Tambah Prestasi</h3>
+        <input id="prNama" required placeholder="Nama Prestasi / Lomba" class="w-full px-3 py-2 rounded-xl border text-sm bg-transparent" />
+        <input id="prJuara" required placeholder="Juara / Peringkat" class="w-full px-3 py-2 rounded-xl border text-sm bg-transparent" />
+        <input id="prTahun" required placeholder="Tahun" class="w-full px-3 py-2 rounded-xl border text-sm bg-transparent" />
+        <div class="flex justify-end gap-2"><button type="button" onclick="closeModal()" class="px-4 py-2 border rounded-xl text-sm">Batal</button><button type="submit" class="px-4 py-2 bg-primary text-white rounded-xl text-sm font-semibold">Tambah</button></div>
+      </form>
+    </div>`;
+}
+function addPrestasi(e) {
+  e.preventDefault();
+  _profilDraft.prestasi = [...(_profilDraft.prestasi || []), {
+    nama_prestasi: document.getElementById('prNama').value, juara: document.getElementById('prJuara').value, tahun: document.getElementById('prTahun').value
+  }];
+  closeModal(); render();
+}
+
+// =====================================================================
+// 10. TAB CATATAN PEMBINAAN
+// =====================================================================
+function renderCatatanTab(s, canEdit) {
+  const list = state.catatan.filter(c => c.siswa_id === s.id);
+  return `
+    <div class="space-y-3">
+      ${canEdit ? `
+        <button onclick="openCatatanModal('${s.id}')" class="w-full py-2.5 rounded-xl bg-primary text-white text-sm font-semibold flex items-center justify-center gap-2">
+          <i data-lucide="plus-circle" class="w-4 h-4"></i> Input Catatan Baru
+        </button>
+      ` : ''}
+      ${list.length === 0 ? emptyState('Belum ada catatan pembinaan.') : list.map(c => {
+        const pos = c.kategori === 'Positif(Apresiasi)';
+        return `
+          <div class="m3-card p-4 space-y-2.5">
+            <div class="flex justify-between items-start gap-2">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full ${pos ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'}">${c.kategori}</span>
+                <span class="text-xs text-slate-400">${escapeHtml(c.tanggal)}</span>
+              </div>
+              ${canEdit ? `
+                <div class="flex gap-1">
+                  <button onclick="openCatatanModal('${s.id}','${c.id}')" class="p-1.5 rounded-lg bg-secondaryContainer text-primary"><i data-lucide="edit-2" class="w-3.5 h-3.5"></i></button>
+                  <button onclick="deleteCatatan('${c.id}')" class="p-1.5 rounded-lg bg-red-50 text-error"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                </div>
+              ` : ''}
+            </div>
+            <h4 class="font-bold text-sm">${escapeHtml(c.topik)}</h4>
+            <div class="text-xs bg-slate-50 dark:bg-slate-800/70 p-2.5 rounded-xl">
+              <p class="font-bold text-[10px] text-slate-400 uppercase mb-0.5">Analisis Penyebab</p>
+              <p>${escapeHtml(c.penyebab || '-')}</p>
+            </div>
+            <div class="text-xs bg-primaryContainer/40 p-2.5 rounded-xl">
+              <p class="font-bold text-[10px] text-primary uppercase mb-0.5">Tindak Lanjut / Apresiasi</p>
+              <p>${escapeHtml(c.tindak_lanjut || '-')}</p>
+            </div>
+            ${(c.foto1 || c.foto2) ? `
+              <div class="grid grid-cols-2 gap-2 pt-1">
+                ${c.foto1 ? `<img src="${c.foto1}" onclick="openImgViewer('${c.foto1}')" class="h-28 w-full object-cover rounded-xl cursor-zoom-in border" />` : ''}
+                ${c.foto2 ? `<img src="${c.foto2}" onclick="openImgViewer('${c.foto2}')" class="h-28 w-full object-cover rounded-xl cursor-zoom-in border" />` : ''}
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
+}
+
+let _catFoto1 = '', _catFoto2 = '';
+function openCatatanModal(siswaId, editId = null) {
+  const c = editId ? state.catatan.find(x => x.id === editId) : null;
+  _catFoto1 = c?.foto1 || ''; _catFoto2 = c?.foto2 || '';
+  const today = new Date().toISOString().slice(0, 10);
+  document.getElementById('modalRoot').innerHTML = `
+    <div class="modal-backdrop" onclick="if(event.target===this) closeModal()">
+      <form onsubmit="saveCatatan(event,'${siswaId}','${editId || ''}')" class="m3-card modal-box p-5 space-y-3">
+        <div class="flex justify-between items-center"><h3 class="font-bold">${c ? 'Edit Catatan' : 'Input Catatan Baru'}</h3><button type="button" onclick="closeModal()"><i data-lucide="x" class="w-5 h-5"></i></button></div>
+        <div class="grid grid-cols-2 gap-2">
+          <div><label class="text-xs font-semibold">Tanggal</label><input id="catTgl" type="date" required value="${c?.tanggal || today}" class="w-full mt-1 px-3 py-2 rounded-xl border text-xs bg-transparent" /></div>
+          <div><label class="text-xs font-semibold">Kategori</label><select id="catKat" class="w-full mt-1 px-3 py-2 rounded-xl border text-xs bg-white dark:bg-slate-800"><option ${c?.kategori === 'Positif(Apresiasi)' ? 'selected' : ''}>Positif(Apresiasi)</option><option ${c?.kategori === 'Negatif(Teguran)' ? 'selected' : ''}>Negatif(Teguran)</option></select></div>
+        </div>
+        <div><label class="text-xs font-semibold">Topik / Peristiwa</label><input id="catTopik" required value="${escapeHtml(c?.topik || '')}" class="w-full mt-1 px-3 py-2 rounded-xl border text-sm bg-transparent" /></div>
+        <div><label class="text-xs font-semibold">Analisis Penyebab</label><textarea id="catSebab" rows="2" class="w-full mt-1 px-3 py-2 rounded-xl border text-xs bg-transparent">${escapeHtml(c?.penyebab || '')}</textarea></div>
+        <div><label class="text-xs font-semibold">Tindak Lanjut / Apresiasi</label><textarea id="catTindak" rows="2" class="w-full mt-1 px-3 py-2 rounded-xl border text-xs bg-transparent">${escapeHtml(c?.tindak_lanjut || '')}</textarea></div>
+        <div class="grid grid-cols-2 gap-2">
+          <label class="border border-dashed rounded-xl p-2 text-center text-xs cursor-pointer">Foto 1<input type="file" accept="image/*" class="hidden" onchange="compressImage(this.files[0]).then(u=>{_catFoto1=u;showToast('Foto 1 siap')})" /></label>
+          <label class="border border-dashed rounded-xl p-2 text-center text-xs cursor-pointer">Foto 2<input type="file" accept="image/*" class="hidden" onchange="compressImage(this.files[0]).then(u=>{_catFoto2=u;showToast('Foto 2 siap')})" /></label>
+        </div>
+        <div class="flex justify-end gap-2"><button type="button" onclick="closeModal()" class="px-4 py-2 border rounded-xl text-sm">Batal</button><button type="submit" class="px-5 py-2 bg-primary text-white rounded-xl text-sm font-semibold">Simpan</button></div>
+      </form>
+    </div>`;
+  lucide.createIcons();
+}
+
+async function saveCatatan(e, siswaId, editId) {
+  e.preventDefault();
+  const rec = {
+    id: editId || uid('cat'),
+    siswa_id: siswaId,
+    tanggal: document.getElementById('catTgl').value,
+    kategori: document.getElementById('catKat').value,
+    topik: document.getElementById('catTopik').value.trim(),
+    penyebab: document.getElementById('catSebab').value.trim(),
+    tindak_lanjut: document.getElementById('catTindak').value.trim(),
+    foto1: _catFoto1,
+    foto2: _catFoto2,
+    created_at: new Date().toISOString()
+  };
+  await idbPut('catatan_pembinaan', rec);
+  await enqueueSync('catatan_pembinaan', 'upsert', rec);
+  await loadAllStateFromIDB();
+  closeModal();
+  showToast('Catatan pembinaan disimpan');
+  render();
+}
+
+async function deleteCatatan(id) {
+  if (!confirm('Hapus catatan ini?')) return;
+  await idbDelete('catatan_pembinaan', id);
+  await enqueueSync('catatan_pembinaan', 'delete', { id });
+  await loadAllStateFromIDB();
+  render();
+}
+
+// =====================================================================
+// 11. TAB DOKUMEN SISWA
+// =====================================================================
+const DOK_SECTIONS = [
+  { key: 'rapor_smt1', label: 'Rapor Semester 1' },
+  { key: 'rapor_smt2', label: 'Rapor Semester 2' },
+  { key: 'rapor_smt3', label: 'Rapor Semester 3' },
+  { key: 'rapor_smt4', label: 'Rapor Semester 4' },
+  { key: 'rapor_smt5', label: 'Rapor Semester 5' },
+  { key: 'rapor_smt6', label: 'Rapor Semester 6' },
+  { key: 'dokumen_lain', label: 'Dokumen Lainnya' }
+];
+
+function renderDokumenTab(s) {
+  return `
+    <div class="space-y-3">
+      <button onclick="state.editDokumenMode=!state.editDokumenMode;render()" class="w-full py-2.5 rounded-xl ${state.editDokumenMode ? 'bg-emerald-600 text-white' : 'bg-primaryContainer text-primary'} text-sm font-bold">
+        ${state.editDokumenMode ? 'Selesai Mengatur' : 'Edit & Tambah Dokumen'}
+      </button>
+      ${DOK_SECTIONS.map(sec => {
+        const imgs = Array.isArray(s[sec.key]) ? s[sec.key] : [];
+        const open = !!state.openAccordion[sec.key];
+        return `
+          <div class="m3-card overflow-hidden">
+            ${accHeader(sec.key, sec.label, `${imgs.length}/3`)}
+            ${open ? `
+              <div class="px-4 pb-4 pt-2 border-t border-slate-100 dark:border-slate-700 grid grid-cols-3 gap-2">
+                ${imgs.map((src, i) => `
+                  <div class="relative aspect-square rounded-xl overflow-hidden border">
+                    <img src="${src}" onclick="${state.editDokumenMode ? `removeDok('${s.id}','${sec.key}',${i})` : `openImgViewer('${src}')`}" class="w-full h-full object-cover cursor-pointer" />
+                    ${state.editDokumenMode ? `<span class="absolute top-1 right-1 bg-error text-white text-[10px] px-1.5 py-0.5 rounded-full">Hapus</span>` : ''}
+                  </div>
+                `).join('')}
+                ${(state.editDokumenMode && imgs.length < 3) ? `
+                  <label class="aspect-square rounded-xl border-2 border-dashed border-primary/50 flex flex-col items-center justify-center text-primary cursor-pointer text-xs font-semibold">
+                    <i data-lucide="plus" class="w-6 h-6"></i>Tambah
+                    <input type="file" accept="image/*" class="hidden" onchange="addDok(event,'${s.id}','${sec.key}')" />
+                  </label>
+                ` : ''}
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
+}
+
+async function addDok(e, siswaId, key) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const s = state.siswa.find(x => x.id === siswaId);
+  if (!s) return;
+  const dataUrl = await compressImage(file, 1024, 0.6);
+  const arr = [...(Array.isArray(s[key]) ? s[key] : []), dataUrl].slice(0, 3);
+  const rec = { ...s, [key]: arr };
+  await idbPut('siswa', rec);
+  await enqueueSync('siswa', 'upsert', rec);
+  await loadAllStateFromIDB();
+  render();
+}
+
+async function removeDok(siswaId, key, idx) {
+  if (!confirm('Hapus foto dokumen ini?')) return;
+  const s = state.siswa.find(x => x.id === siswaId);
+  if (!s) return;
+  const arr = (s[key] || []).filter((_, i) => i !== idx);
+  const rec = { ...s, [key]: arr };
+  await idbPut('siswa', rec);
+  await enqueueSync('siswa', 'upsert', rec);
+  await loadAllStateFromIDB();
+  render();
+}
+
+// =====================================================================
+// 12. TAB LAPORAN & PDF GENERATOR (jsPDF)
+// =====================================================================
+function renderLaporanTab() {
+  const siswaList = getFilteredSiswa();
+  const ps = state.printSettings || {};
+  return `
+    <div class="space-y-4">
+      <div class="m3-card p-4 space-y-3">
+        <h3 class="font-bold text-base flex items-center gap-2"><i data-lucide="printer" class="w-5 h-5 text-primary"></i> Cetak Dokumen Laporan</h3>
+        <div>
+          <label class="text-xs font-semibold">Kategori Laporan</label>
+          <select onchange="state.repKategori=this.value" class="w-full mt-1 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-sm">
+            <option value="Profil" ${state.repKategori === 'Profil' ? 'selected' : ''}>Profil</option>
+            <option value="Catatan Pembinaan" ${state.repKategori === 'Catatan Pembinaan' ? 'selected' : ''}>Catatan Pembinaan</option>
+            <option value="Dokumen" ${state.repKategori === 'Dokumen' ? 'selected' : ''}>Dokumen</option>
+          </select>
+        </div>
+        <div>
+          <label class="text-xs font-semibold">Filter Nama Siswa</label>
+          <select onchange="state.repSiswaId=this.value" class="w-full mt-1 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-sm">
+            <option value="ALL">Semua Siswa (${siswaList.length})</option>
+            ${siswaList.map(s => `<option value="${s.id}" ${state.repSiswaId === s.id ? 'selected' : ''}>${escapeHtml(s.nama)} (${escapeHtml(s.kelas)})</option>`).join('')}
+          </select>
+        </div>
+        <button onclick="generatePDF()" class="w-full py-2.5 rounded-xl bg-primary text-white font-semibold text-sm flex items-center justify-center gap-2">
+          <i data-lucide="download" class="w-4 h-4"></i> Download PDF
+        </button>
+      </div>
+
+      <!-- Konfigurasi Kop & Tanda Tangan -->
+      <div class="m3-card overflow-hidden">
+        <button onclick="state.showKopConfig=!state.showKopConfig;render()" class="w-full p-4 flex justify-between items-center font-bold text-sm">
+          <span>Konfigurasi Kop & Tanda Tangan</span>
+          <i data-lucide="${state.showKopConfig ? 'chevron-up' : 'chevron-down'}" class="w-4 h-4"></i>
+        </button>
+        ${state.showKopConfig ? `
+          <form onsubmit="savePrintSettings(event)" class="px-4 pb-4 space-y-3 border-t border-slate-100 dark:border-slate-700 pt-3">
+            <div class="grid grid-cols-2 gap-3">
+              <label class="border border-dashed rounded-xl p-2 text-center text-xs cursor-pointer">
+                ${ps.logo_left ? `<img src="${ps.logo_left}" class="h-10 mx-auto mb-1"/>` : ''}
+                Upload Logo Kiri
+                <input type="file" accept="image/*" class="hidden" onchange="compressImage(this.files[0],300,0.7).then(u=>{state.printSettings.logo_left=u;render()})" />
+              </label>
+              <label class="border border-dashed rounded-xl p-2 text-center text-xs cursor-pointer">
+                ${ps.logo_right ? `<img src="${ps.logo_right}" class="h-10 mx-auto mb-1"/>` : ''}
+                Upload Logo Kanan
+                <input type="file" accept="image/*" class="hidden" onchange="compressImage(this.files[0],300,0.7).then(u=>{state.printSettings.logo_right=u;render()})" />
+              </label>
+            </div>
+            <input id="psInst1" value="${escapeHtml(ps.nama_instansi_baris1 || 'PEMERINTAH PROVINSI JAMBI')}" placeholder="Instansi Baris 1" class="w-full px-3 py-2 rounded-xl border text-xs bg-transparent" />
+            <input id="psInst2" value="${escapeHtml(ps.nama_instansi_baris2 || 'DINAS PENDIDIKAN')}" placeholder="Instansi Baris 2" class="w-full px-3 py-2 rounded-xl border text-xs bg-transparent" />
+            <input id="psSekolah" value="${escapeHtml(ps.nama_sekolah || 'SMA NEGERI 2 KERINCI')}" placeholder="Nama Sekolah" class="w-full px-3 py-2 rounded-xl border text-xs bg-transparent" />
+            <input id="psKota" value="${escapeHtml(ps.kota_ttd || 'Kerinci')}" placeholder="Kota Tanda Tangan" class="w-full px-3 py-2 rounded-xl border text-xs bg-transparent" />
+            <input id="psWaka" value="${escapeHtml(ps.nama_waka || '')}" placeholder="Nama Waka Kurikulum" class="w-full px-3 py-2 rounded-xl border text-xs bg-transparent" />
+            <input id="psNipWaka" value="${escapeHtml(ps.nip_waka || '')}" placeholder="NIP Waka Kurikulum" class="w-full px-3 py-2 rounded-xl border text-xs bg-transparent" />
+            <input id="psNipGuru" value="${escapeHtml(ps.nip_guru || '')}" placeholder="NIP Guru Wali" class="w-full px-3 py-2 rounded-xl border text-xs bg-transparent" />
+            <button type="submit" class="w-full py-2.5 rounded-xl bg-primary text-white text-sm font-semibold">Simpan Konfigurasi</button>
+          </form>
+        ` : ''}
+      </div>
+    </div>
+  `;
+}
+
+async function savePrintSettings(e) {
+  e.preventDefault();
+  const ps = {
+    ...(state.printSettings || {}),
+    id: state.printSettings?.id || uid('ps'),
+    guru_id: state.user.guru_id,
+    nama_instansi_baris1: document.getElementById('psInst1').value,
+    nama_instansi_baris2: document.getElementById('psInst2').value,
+    nama_sekolah: document.getElementById('psSekolah').value,
+    kota_ttd: document.getElementById('psKota').value,
+    nama_waka: document.getElementById('psWaka').value,
+    nip_waka: document.getElementById('psNipWaka').value,
+    nip_guru: document.getElementById('psNipGuru').value
+  };
+  await idbPut('print_settings', ps);
+  await enqueueSync('print_settings', 'upsert', ps);
+  await loadAllStateFromIDB();
+  showToast('Konfigurasi kop & tanda tangan disimpan');
+  render();
+}
+
+function drawKop(doc, ps, isLandscape = false) {
+  const pw = doc.internal.pageSize.getWidth();
+  if (ps.logo_left && ps.logo_left.startsWith('data:image')) try { doc.addImage(ps.logo_left, 'JPEG', 15, 10, 18, 18); } catch {}
+  if (ps.logo_right && ps.logo_right.startsWith('data:image')) try { doc.addImage(ps.logo_right, 'JPEG', pw - 33, 10, 18, 18); } catch {}
+  doc.setFontSize(11); doc.setFont('helvetica', 'bold');
+  doc.text(ps.nama_instansi_baris1 || 'PEMERINTAH PROVINSI JAMBI', pw / 2, 15, { align: 'center' });
+  doc.text(ps.nama_instansi_baris2 || 'DINAS PENDIDIKAN', pw / 2, 20, { align: 'center' });
+  doc.setFontSize(13);
+  doc.text(ps.nama_sekolah || 'SMA NEGERI 2 KERINCI', pw / 2, 26, { align: 'center' });
+  doc.setLineWidth(0.7);
+  doc.line(15, 30, pw - 15, 30);
+}
+
+function generatePDF() {
+  const { jsPDF } = window.jspdf;
+  const ps = state.printSettings || {};
+  const list = getFilteredSiswa().filter(s => state.repSiswaId === 'ALL' || s.id === state.repSiswaId);
+  if (list.length === 0) return showToast('Tidak ada data siswa untuk dicetak');
+
+  if (state.repKategori === 'Profil') {
+    const doc = new jsPDF('p', 'mm', 'a4');
+    list.forEach((s, idx) => {
+      if (idx > 0) doc.addPage();
+      drawKop(doc, ps, false);
+      doc.setFontSize(12); doc.setFont('helvetica', 'bold');
+      doc.text('PROFIL INDIVIDU MURID', 105, 38, { align: 'center' });
+      doc.autoTable({
+        startY: 43,
+        theme: 'grid',
+        styles: { fontSize: 8.5, cellPadding: 2 },
+        head: [['DATA PRIBADI', 'KETERANGAN']],
+        body: [
+          ['Nama Lengkap / Panggilan', `${s.nama || '-'} (${s.nama_panggilan || '-'})`],
+          ['NISN / Kelas', `${s.nisn || '-'} / ${s.kelas || '-'}`],
+          ['Tempat, Tgl Lahir', `${s.tempat_lahir || '-'}, ${s.tanggal_lahir || '-'}`],
+          ['Jenis Kelamin / Agama', `${s.jenis_kelamin || '-'} / ${s.agama || '-'}`],
+          ['Alamat Domisili', s.alamat || '-'],
+          ['Tinggal Bersama / No HP', `${s.tinggal_bersama || '-'} / ${s.no_hp || '-'}`],
+          ['Nama Ayah / Pekerjaan', `${s.nama_ayah || '-'} / ${s.pekerjaan_ayah || '-'}`],
+          ['Nama Ibu / Pekerjaan', `${s.nama_ibu || '-'} / ${s.pekerjaan_ibu || '-'}`],
+          ...(s.tinggal_bersama !== 'Orang tua' ? [['Nama Wali / Hubungan', `${s.nama_wali || '-'} / ${s.hubungan_keluarga_wali || '-'}`]] : []),
+          ['Cita-cita / Hobi', `${s.cita_cita || '-'} / ${s.hobi || '-'}`]
+        ]
+      });
+      const y = doc.lastAutoTable.finalY + 12;
+      doc.setFontSize(9); doc.setFont('helvetica', 'normal');
+      doc.text('Mengetahui,', 30, y);
+      doc.text('Orang Tua / Wali', 30, y + 5);
+      doc.text('Siswa Yang Bersangkutan', 145, y + 5);
+      doc.text('Guru Wali,', 105, y + 25, { align: 'center' });
+      doc.setFont('helvetica', 'bold');
+      doc.text(state.user.name || '', 105, y + 40, { align: 'center' });
+      doc.setFont('helvetica', 'normal');
+      doc.text(`NIP. ${ps.nip_guru || '-'}`, 105, y + 45, { align: 'center' });
+    });
+    doc.save('Laporan_Profil_Siswa.pdf');
+    showToast('PDF Profil berhasil diunduh');
+  } else if (state.repKategori === 'Catatan Pembinaan') {
+    const doc = new jsPDF('l', 'mm', 'a4');
+    drawKop(doc, ps, true);
+    doc.setFontSize(12); doc.setFont('helvetica', 'bold');
+    doc.text('LAPORAN CATATAN PEMBINAAN SISWA', 148.5, 38, { align: 'center' });
+    let curY = 44;
+    list.forEach(s => {
+      const cats = state.catatan.filter(c => c.siswa_id === s.id);
+      doc.setFontSize(9); doc.setFont('helvetica', 'bold');
+      doc.text(`Nama: ${s.nama} | Kelas: ${s.kelas} | NISN: ${s.nisn}`, 15, curY);
+      doc.autoTable({
+        startY: curY + 2,
+        theme: 'grid',
+        styles: { fontSize: 8 },
+        head: [['No', 'Tanggal', 'Kategori', 'Topik/Peristiwa', 'Penyebab', 'Tindak Lanjut']],
+        body: cats.length ? cats.map((c, i) => [i + 1, c.tanggal, c.kategori, c.topik, c.penyebab || '-', c.tindak_lanjut || '-']) : [['-', '-', '-', 'Belum ada catatan', '-', '-']]
+      });
+      curY = doc.lastAutoTable.finalY + 8;
+    });
+    doc.setFontSize(9); doc.setFont('helvetica', 'normal');
+    doc.text('Mengetahui Waka Kurikulum,', 40, curY + 10);
+    doc.text(`${ps.kota_ttd || 'Kerinci'}, Guru Wali`, 220, curY + 10);
+    doc.text(`${ps.nama_waka || '-'} (NIP. ${ps.nip_waka || '-'})`, 40, curY + 28);
+    doc.text(`${state.user.name} (NIP. ${ps.nip_guru || '-'})`, 220, curY + 28);
+    doc.save('Laporan_Catatan_Pembinaan.pdf');
+    showToast('PDF Catatan Pembinaan berhasil diunduh');
+  } else {
+    const doc = new jsPDF('p', 'mm', 'a4');
+    list.forEach((s, idx) => {
+      if (idx > 0) doc.addPage();
+      drawKop(doc, ps, false);
+      doc.setFontSize(12); doc.setFont('helvetica', 'bold');
+      doc.text('LAMPIRAN DOKUMEN SISWA', 105, 38, { align: 'center' });
+      doc.setFontSize(9); doc.setFont('helvetica', 'normal');
+      doc.text(`Nama: ${s.nama}  |  Kelas: ${s.kelas}  |  NISN: ${s.nisn}`, 15, 45);
+      let y = 52;
+      DOK_SECTIONS.forEach(sec => {
+        const imgs = Array.isArray(s[sec.key]) ? s[sec.key] : [];
+        if (!imgs.length) return;
+        if (y > 230) { doc.addPage(); y = 20; }
+        doc.setFont('helvetica', 'bold'); doc.text(sec.label, 15, y); y += 4;
+        imgs.forEach((img, i) => {
+          if (img.startsWith('data:image')) try { doc.addImage(img, 'JPEG', 15 + i * 62, y, 56, 56); } catch {}
+        });
+        y += 64;
+      });
+    });
+    doc.save('Lampiran_Dokumen_Siswa.pdf');
+    showToast('PDF Dokumen berhasil diunduh');
+  }
+}
+
+// =====================================================================
+// 13. BOOTSTRAP APLIKASI & SERVICE WORKER
+// =====================================================================
+(async function init() {
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./service-worker.js').catch(() => {});
+  }
+  await seedLocalIfEmpty();
+  await loadAllStateFromIDB();
+  render();
+  if (sb && navigator.onLine) {
+    syncNow(true);
+    sb.channel('gwk-realtime')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'forum_posts' }, () => syncNow(true))
+      .subscribe();
+  }
+})();
+</script>
+</body>
+</html>
