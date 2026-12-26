@@ -148,6 +148,15 @@ function formatNow() {
   return d.toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
+function getGuruName(guruId) {
+  const g = state.users.find(u => u.role === 'Guru' && u.guru_id === guruId);
+  return g ? g.name : guruId;
+}
+
+function isSuperadmin() { return state.user?.role === 'Superadmin'; }
+function isGuru() { return state.user?.role === 'Guru'; }
+function isGuruOrAdmin() { return isSuperadmin() || isGuru(); }
+
 // Kompresi gambar Canvas -> JPEG quality 0.6
 function compressImage(file, maxWidth = 1024, quality = 0.6) {
   return new Promise((resolve, reject) => {
@@ -253,6 +262,10 @@ if (window.APP_CONFIG && window.APP_CONFIG.isConfigured() && window.supabase) {
 // Seed data awal lokal jika IndexedDB kosong
 async function seedLocalIfEmpty() {
   const users = await idbGetAll('users');
+  const hasSuperadmin = users.some(u => u.role === 'Superadmin');
+  if (!hasSuperadmin) {
+    await idbPut('users', { id: 'admin-001', username: 'superadmin', password: '123', role: 'Superadmin', name: 'Administrator Sekolah', guru_id: 'ALL' });
+  }
   if (users.length === 0) {
     await idbPut('users', { id: 'guru-001', username: 'guru', password: '123', role: 'Guru', name: "Alma'ruf Putra, S.Pd", guru_id: 'guru-default-01' });
   }
@@ -336,7 +349,6 @@ async function syncNow(silent = false) {
       }
       await idbDelete('sync_queue', item.id);
     }
-    // Pull terbaru dari Supabase
     const tables = ['users', 'siswa', 'catatan_pembinaan', 'forum_posts', 'print_settings'];
     for (const t of tables) {
       const { data, error } = await sb.from(t).select('*');
@@ -364,24 +376,22 @@ const state = {
   dark: localStorage.getItem('gwk_dark') === '1',
   syncStatus: navigator.onLine ? 'online' : 'offline',
   pendingCount: 0,
-  tab: 'forum', // forum | siswa | laporan | profil | catatan | dokumen
+  tab: 'forum', // forum | guru | siswa | laporan | profil | catatan | dokumen
   view: 'home', // home | manage_siswa | detail_siswa
   selectedYear: getCurrentAcademicYearStart(),
+  filterGuruId: 'ALL', // Khusus Superadmin
   selectedSiswaId: null,
   detailTab: 'profil',
   editProfilMode: false,
   editDokumenMode: false,
   openAccordion: { p1: true },
   expandedComments: {},
-  // Data collections
   users: [],
   siswa: [],
   catatan: [],
   forum: [],
   printSettings: null,
-  // Login form state
   showPass: false,
-  // Laporan state
   repKategori: 'Profil',
   repSiswaId: 'ALL',
   showKopConfig: false
@@ -477,7 +487,7 @@ function renderLogin() {
         <form onsubmit="handleLogin(event)" class="space-y-4">
           <div>
             <label class="block text-xs font-semibold mb-1 text-slate-600 dark:text-slate-300">Username / NISN</label>
-            <input id="loginUser" required placeholder="Contoh: guru atau NISN siswa" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 bg-transparent text-sm focus:outline-none focus:ring-2 focus:ring-primary" />
+            <input id="loginUser" required placeholder="superadmin, guru, atau NISN siswa" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 bg-transparent text-sm focus:outline-none focus:ring-2 focus:ring-primary" />
           </div>
           <div>
             <label class="block text-xs font-semibold mb-1 text-slate-600 dark:text-slate-300">Password</label>
@@ -490,8 +500,10 @@ function renderLogin() {
           </div>
           <button type="submit" class="w-full py-2.5 rounded-xl bg-primary text-white font-semibold text-sm hover:opacity-95 shadow-sm">Masuk Aplikasi</button>
         </form>
-        <div class="text-[11px] text-center text-slate-400 bg-slate-50 dark:bg-slate-800/50 rounded-xl p-2.5">
-          Demo Offline: Guru (<b>guru</b> / <b>123</b>) • Siswa (<b>0081234567</b> / <b>123</b>)
+        <div class="text-[11px] text-center text-slate-400 bg-slate-50 dark:bg-slate-800/50 rounded-xl p-2.5 space-y-0.5">
+          <div><b>Demo Offline:</b></div>
+          <div>Admin (<b>superadmin</b> / <b>123</b>) • Guru (<b>guru</b> / <b>123</b>)</div>
+          <div>Siswa (<b>0081234567</b> / <b>123</b>)</div>
         </div>
       </div>
       <p class="mt-6 text-[11px] text-slate-400">${window.APP_CONFIG.APP_COPYRIGHT}</p>
@@ -500,7 +512,7 @@ function renderLogin() {
 }
 
 function renderHeader() {
-  const greet = state.user.role === 'Guru' ? 'Halo Guru Wali' : 'Halo, Selamat Datang!';
+  const greet = isSuperadmin() ? 'Panel Superadmin' : isGuru() ? 'Halo Guru Wali' : 'Halo, Selamat Datang!';
   return `
     <header class="sticky top-0 z-40 bg-white/90 dark:bg-slate-900/90 backdrop-blur border-b border-slate-200 dark:border-slate-800 px-4 py-3">
       <div class="flex items-center justify-between gap-2">
@@ -522,19 +534,28 @@ function renderHeader() {
 }
 
 function renderBottomNav() {
-  const isGuru = state.user.role === 'Guru';
-  const items = isGuru
-    ? [
-        { id: 'forum', icon: 'message-square', label: 'Forum' },
-        { id: 'siswa', icon: 'users', label: 'Siswa' },
-        { id: 'laporan', icon: 'file-text', label: 'Laporan' }
-      ]
-    : [
-        { id: 'forum', icon: 'message-square', label: 'Forum' },
-        { id: 'profil', icon: 'user', label: 'Profil' },
-        { id: 'catatan', icon: 'clipboard-list', label: 'Catatan' },
-        { id: 'dokumen', icon: 'folder-open', label: 'Dokumen' }
-      ];
+  let items = [];
+  if (isSuperadmin()) {
+    items = [
+      { id: 'forum', icon: 'message-square', label: 'Forum' },
+      { id: 'guru', icon: 'shield-check', label: 'Guru' },
+      { id: 'siswa', icon: 'users', label: 'Siswa' },
+      { id: 'laporan', icon: 'file-text', label: 'Laporan' }
+    ];
+  } else if (isGuru()) {
+    items = [
+      { id: 'forum', icon: 'message-square', label: 'Forum' },
+      { id: 'siswa', icon: 'users', label: 'Siswa' },
+      { id: 'laporan', icon: 'file-text', label: 'Laporan' }
+    ];
+  } else {
+    items = [
+      { id: 'forum', icon: 'message-square', label: 'Forum' },
+      { id: 'profil', icon: 'user', label: 'Profil' },
+      { id: 'catatan', icon: 'clipboard-list', label: 'Catatan' },
+      { id: 'dokumen', icon: 'folder-open', label: 'Dokumen' }
+    ];
+  }
   return `
     <nav class="bottom-nav-wrap fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-t border-slate-200 dark:border-slate-800 px-2 py-1.5 flex justify-around">
       ${items.map(it => {
@@ -554,7 +575,8 @@ function renderBottomNav() {
 
 function renderMainContent() {
   if (state.tab === 'forum') return renderForumTab();
-  if (state.user.role === 'Guru') {
+  if (isSuperadmin() && state.tab === 'guru') return renderManageGuru();
+  if (isGuruOrAdmin()) {
     if (state.tab === 'siswa') {
       if (state.view === 'manage_siswa') return renderManageSiswa();
       if (state.view === 'detail_siswa') return renderDetailSiswa();
@@ -586,9 +608,7 @@ async function handleLogin(e) {
     try { await syncNow(true); } catch {}
   }
 
-  // Cek di tabel users
   let foundUser = state.users.find(x => x.username.toLowerCase() === u.toLowerCase() && x.password === p);
-  // Cek di tabel siswa (login pakai NISN)
   if (!foundUser) {
     const foundSiswa = state.siswa.find(s => s.nisn === u && s.password === p);
     if (foundSiswa) {
@@ -598,8 +618,9 @@ async function handleLogin(e) {
   if (!foundUser) return showToast('Username/NISN atau Password salah');
   state.user = foundUser;
   localStorage.setItem('gwk_session', JSON.stringify(foundUser));
-  state.tab = 'forum';
+  state.tab = isSuperadmin() ? 'guru' : 'forum';
   state.view = 'home';
+  state.filterGuruId = 'ALL';
   showToast(`Selamat datang, ${foundUser.name}`);
   render();
 }
@@ -626,10 +647,118 @@ function switchTab(t) {
 }
 
 // =====================================================================
-// 7. TAB FORUM
+// 7. KELOLA DATA GURU (KHUSUS SUPERADMIN)
+// =====================================================================
+function renderManageGuru() {
+  const gurus = state.users.filter(u => u.role === 'Guru');
+  return `
+    <div class="space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 class="text-base font-bold">Kelola Akun Guru Wali</h3>
+          <p class="text-xs text-slate-400">Total ${gurus.length} Guru terdaftar • ${state.siswa.length} Siswa keseluruhan</p>
+        </div>
+        <button onclick="openGuruModal()" class="px-3.5 py-2 rounded-xl bg-primary text-white text-xs font-semibold flex items-center gap-1.5">
+          <i data-lucide="user-plus" class="w-4 h-4"></i> Tambah Guru
+        </button>
+      </div>
+
+      ${gurus.length === 0 ? emptyState('Belum ada akun guru. Klik "Tambah Guru" untuk menambahkan.') : `
+        <div class="grid gap-3 sm:grid-cols-2">
+          ${gurus.map(g => {
+            const count = state.siswa.filter(s => s.guru_id === g.guru_id).length;
+            return `
+              <div class="m3-card p-4 flex items-center justify-between gap-3">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-2">
+                    <h4 class="font-bold text-sm truncate">${escapeHtml(g.name)}</h4>
+                  </div>
+                  <p class="text-xs text-slate-500">Username: <b>${escapeHtml(g.username)}</b> • ${count} siswa binaan</p>
+                  <p class="text-[10px] text-slate-400 mt-0.5">ID Kelompok: ${escapeHtml(g.guru_id)}</p>
+                </div>
+                <div class="flex gap-1 shrink-0">
+                  <button onclick="openGuruModal('${g.id}')" class="p-2 rounded-lg bg-secondaryContainer text-primary"><i data-lucide="edit-2" class="w-4 h-4"></i></button>
+                  <button onclick="deleteGuru('${g.id}')" class="p-2 rounded-lg bg-red-50 text-error"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `}
+    </div>
+  `;
+}
+
+function openGuruModal(editId = null) {
+  const g = editId ? state.users.find(x => x.id === editId) : null;
+  document.getElementById('modalRoot').innerHTML = `
+    <div class="modal-backdrop" onclick="if(event.target===this) closeModal()">
+      <form onsubmit="saveGuruModal(event,'${editId || ''}')" class="m3-card modal-box p-5 space-y-3">
+        <div class="flex justify-between items-center">
+          <h3 class="font-bold">${g ? 'Edit Data Guru Wali' : 'Tambah Guru Wali Baru'}</h3>
+          <button type="button" onclick="closeModal()"><i data-lucide="x" class="w-5 h-5"></i></button>
+        </div>
+        <div>
+          <label class="text-xs font-semibold">Nama Lengkap & Gelar</label>
+          <input id="gmName" required value="${escapeHtml(g?.name || '')}" placeholder="Contoh: Budi Raharjo, S.Pd" class="w-full mt-1 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-transparent text-sm" />
+        </div>
+        <div>
+          <label class="text-xs font-semibold">Username Login</label>
+          <input id="gmUser" required value="${escapeHtml(g?.username || '')}" placeholder="Contoh: budi_wali" class="w-full mt-1 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-transparent text-sm" />
+        </div>
+        <div>
+          <label class="text-xs font-semibold">Password Login</label>
+          <input id="gmPass" required value="${escapeHtml(g?.password || '123456')}" class="w-full mt-1 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-transparent text-sm" />
+        </div>
+        <div>
+          <label class="text-xs font-semibold">ID Kelompok Wali (guru_id)</label>
+          <input id="gmGuruId" required value="${escapeHtml(g?.guru_id || uid('guru'))}" class="w-full mt-1 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-transparent text-sm" />
+          <p class="text-[10px] text-slate-400 mt-0.5">Digunakan untuk menghubungkan guru dengan siswa binaannya.</p>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl border text-sm font-semibold">Batal</button>
+          <button type="submit" class="px-5 py-2 rounded-xl bg-primary text-white text-sm font-semibold">Simpan Guru</button>
+        </div>
+      </form>
+    </div>
+  `;
+  lucide.createIcons();
+}
+
+async function saveGuruModal(e, editId) {
+  e.preventDefault();
+  const rec = {
+    id: editId || uid('user-guru'),
+    role: 'Guru',
+    name: document.getElementById('gmName').value.trim(),
+    username: document.getElementById('gmUser').value.trim(),
+    password: document.getElementById('gmPass').value,
+    guru_id: document.getElementById('gmGuruId').value.trim()
+  };
+  await idbPut('users', rec);
+  await enqueueSync('users', 'upsert', rec);
+  await loadAllStateFromIDB();
+  closeModal();
+  showToast('Data guru berhasil disimpan');
+  render();
+}
+
+async function deleteGuru(id) {
+  if (!confirm('Hapus akun guru ini? Siswa yang terhubung tetap tersimpan.')) return;
+  await idbDelete('users', id);
+  await enqueueSync('users', 'delete', { id });
+  await loadAllStateFromIDB();
+  showToast('Akun guru dihapus');
+  render();
+}
+
+// =====================================================================
+// 8. TAB FORUM
 // =====================================================================
 function renderForumTab() {
-  const posts = state.forum.filter(p => p.guru_id === state.user.guru_id);
+  const posts = isSuperadmin()
+    ? state.forum
+    : state.forum.filter(p => p.guru_id === state.user.guru_id || p.guru_id === 'ALL');
   return `
     <div class="space-y-4">
       <!-- Trigger Post Baru -->
@@ -640,25 +769,25 @@ function renderForumTab() {
       </div>
 
       ${posts.length === 0 ? emptyState('Belum ada postingan di forum. Mulai diskusi pertama!') : posts.map(p => {
-        const isMine = p.user_id === state.user.id;
+        const isMine = p.user_id === state.user.id || isSuperadmin();
         const comments = Array.isArray(p.comments) ? p.comments : [];
         const isExp = !!state.expandedComments[p.id];
         return `
           <div class="m3-card p-4 space-y-3">
             <div class="flex items-start justify-between gap-2">
               <div class="flex items-center gap-2.5">
-                <img src="${p.user_role === 'Guru' ? APP_LOGO_SVG : APP_LOGO_SVG}" class="w-9 h-9 rounded-full object-cover" />
+                <img src="${APP_LOGO_SVG}" class="w-9 h-9 rounded-full object-cover" />
                 <div>
                   <div class="flex items-center gap-1.5">
                     <span class="text-sm font-bold">${escapeHtml(p.user_name)}</span>
-                    <span class="text-[10px] px-2 py-0.5 rounded-full ${p.user_role === 'Guru' ? 'bg-primaryContainer text-primary' : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-200'} font-semibold">${p.user_role}</span>
+                    <span class="text-[10px] px-2 py-0.5 rounded-full ${p.user_role === 'Superadmin' ? 'bg-purple-100 text-purple-700' : p.user_role === 'Guru' ? 'bg-primaryContainer text-primary' : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-200'} font-semibold">${p.user_role}</span>
                   </div>
                   <p class="text-[11px] text-slate-400">${escapeHtml(p.timestamp)}</p>
                 </div>
               </div>
               ${isMine ? `
                 <div class="flex gap-1">
-                  <button onclick="openPostModal('${p.id}')" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500"><i data-lucide="edit-2" class="w-4 h-4"></i></button>
+                  ${p.user_id === state.user.id ? `<button onclick="openPostModal('${p.id}')" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500"><i data-lucide="edit-2" class="w-4 h-4"></i></button>` : ''}
                   <button onclick="deletePost('${p.id}')" class="p-1.5 rounded-lg hover:bg-red-50 text-error"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
                 </div>
               ` : ''}
@@ -675,7 +804,7 @@ function renderForumTab() {
                     <div class="bg-slate-50 dark:bg-slate-800/70 rounded-2xl p-2.5 text-xs">
                       <div class="flex justify-between items-center mb-1">
                         <span class="font-bold">${escapeHtml(c.user_name)} <span class="font-normal text-slate-400">• ${c.user_role}</span></span>
-                        ${c.user_id === state.user.id ? `<button onclick="deleteComment('${p.id}','${c.id}')" class="text-error text-[11px]">Hapus</button>` : ''}
+                        ${(c.user_id === state.user.id || isSuperadmin()) ? `<button onclick="deleteComment('${p.id}','${c.id}')" class="text-error text-[11px]">Hapus</button>` : ''}
                       </div>
                       <p class="text-slate-700 dark:text-slate-200">${escapeHtml(c.text)}</p>
                     </div>
@@ -735,7 +864,7 @@ async function savePost(editId) {
     ? { ...existing, content, photo: _postPhotoTemp }
     : {
         id: uid('post'),
-        guru_id: state.user.guru_id,
+        guru_id: isSuperadmin() ? 'ALL' : state.user.guru_id,
         user_id: state.user.id,
         user_name: state.user.name,
         user_role: state.user.role,
@@ -798,27 +927,37 @@ async function deleteComment(postId, cmtId) {
 function closeModal() { document.getElementById('modalRoot').innerHTML = ''; }
 
 // =====================================================================
-// 8. TAB DAFTAR SISWA & KELOLA DATA SISWA (GURU)
+// 9. TAB DAFTAR SISWA & KELOLA DATA SISWA (GURU & SUPERADMIN)
 // =====================================================================
 function getFilteredSiswa() {
-  return state.siswa.filter(s =>
-    s.guru_id === state.user.guru_id &&
-    state.selectedYear >= Number(s.tahun_ajaran_awal || 2020) &&
-    state.selectedYear <= Number(s.tahun_ajaran_akhir || 2030)
-  );
+  return state.siswa.filter(s => {
+    const matchGuru = isSuperadmin()
+      ? (state.filterGuruId === 'ALL' || s.guru_id === state.filterGuruId)
+      : s.guru_id === state.user.guru_id;
+    const matchYear = state.selectedYear >= Number(s.tahun_ajaran_awal || 2020) &&
+                      state.selectedYear <= Number(s.tahun_ajaran_akhir || 2030);
+    return matchGuru && matchYear;
+  });
 }
 
 function renderDaftarSiswa() {
   const list = getFilteredSiswa();
   const years = getAcademicYearOptions();
+  const gurus = state.users.filter(u => u.role === 'Guru');
   return `
     <div class="space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 class="text-base font-bold">Daftar Siswa Wali</h3>
+          <h3 class="text-base font-bold">${isSuperadmin() ? 'Seluruh Data Siswa' : 'Daftar Siswa Wali'}</h3>
           <p class="text-xs text-slate-400">Menampilkan ${list.length} siswa aktif</p>
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+          ${isSuperadmin() ? `
+            <select onchange="state.filterGuruId=this.value;render()" class="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-xs font-semibold">
+              <option value="ALL">Semua Guru</option>
+              ${gurus.map(g => `<option value="${g.guru_id}" ${state.filterGuruId === g.guru_id ? 'selected' : ''}>${escapeHtml(g.name)}</option>`).join('')}
+            </select>
+          ` : ''}
           <select onchange="state.selectedYear=Number(this.value);render()" class="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-xs font-semibold">
             ${years.map(y => `<option value="${y}" ${y === state.selectedYear ? 'selected' : ''}>${y}/${y + 1}</option>`).join('')}
           </select>
@@ -828,7 +967,7 @@ function renderDaftarSiswa() {
         </div>
       </div>
 
-      ${list.length === 0 ? emptyState('Tidak ada siswa pada tahun ajaran ini. Klik "Kelola Data" untuk menambahkan.') : `
+      ${list.length === 0 ? emptyState('Tidak ada siswa pada filter ini. Klik "Kelola Data" untuk menambahkan.') : `
         <div class="grid gap-3 sm:grid-cols-2">
           ${list.map(s => {
             const pct = calcProfileCompletion(s);
@@ -841,6 +980,7 @@ function renderDaftarSiswa() {
                   <div class="min-w-0 flex-1">
                     <h4 class="font-bold text-sm truncate">${escapeHtml(s.nama)}</h4>
                     <p class="text-xs text-slate-500">${escapeHtml(s.kelas)} • NISN: ${escapeHtml(s.nisn)}</p>
+                    ${isSuperadmin() ? `<p class="text-[10px] text-primary font-medium truncate">Wali: ${escapeHtml(getGuruName(s.guru_id))}</p>` : ''}
                   </div>
                   <i data-lucide="chevron-right" class="w-4 h-4 text-slate-400"></i>
                 </div>
@@ -887,6 +1027,7 @@ function renderManageSiswa() {
             <div class="min-w-0">
               <h4 class="font-bold text-sm truncate">${escapeHtml(s.nama)}</h4>
               <p class="text-xs text-slate-500">${escapeHtml(s.kelas)} • NISN: ${escapeHtml(s.nisn)} • TA ${s.tahun_ajaran_awal}/${s.tahun_ajaran_akhir}</p>
+              ${isSuperadmin() ? `<p class="text-[10px] text-primary">Guru Wali: ${escapeHtml(getGuruName(s.guru_id))}</p>` : ''}
             </div>
             <div class="flex gap-1 shrink-0">
               <button onclick="openSiswaModal('${s.id}')" class="p-2 rounded-lg bg-secondaryContainer text-primary"><i data-lucide="edit-2" class="w-4 h-4"></i></button>
@@ -902,6 +1043,7 @@ function renderManageSiswa() {
 function openSiswaModal(editId = null) {
   const s = editId ? state.siswa.find(x => x.id === editId) : null;
   const years = getAcademicYearOptions();
+  const gurus = state.users.filter(u => u.role === 'Guru');
   document.getElementById('modalRoot').innerHTML = `
     <div class="modal-backdrop" onclick="if(event.target===this) closeModal()">
       <form onsubmit="saveSiswaModal(event,'${editId || ''}')" class="m3-card modal-box p-5 space-y-3">
@@ -909,6 +1051,14 @@ function openSiswaModal(editId = null) {
           <h3 class="font-bold">${s ? 'Edit Data Siswa' : 'Tambah Siswa Baru'}</h3>
           <button type="button" onclick="closeModal()"><i data-lucide="x" class="w-5 h-5"></i></button>
         </div>
+        ${isSuperadmin() ? `
+          <div>
+            <label class="text-xs font-semibold">Pilih Guru Wali Pembina</label>
+            <select id="smGuruId" required class="w-full mt-1 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-sm">
+              ${gurus.map(g => `<option value="${g.guru_id}" ${(s?.guru_id || '') === g.guru_id ? 'selected' : ''}>${escapeHtml(g.name)}</option>`).join('')}
+            </select>
+          </div>
+        ` : ''}
         <div>
           <label class="text-xs font-semibold">NISN (Digunakan sebagai username login)</label>
           <input id="smNisn" required value="${escapeHtml(s?.nisn || '')}" class="w-full mt-1 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-transparent text-sm" />
@@ -952,10 +1102,11 @@ function openSiswaModal(editId = null) {
 async function saveSiswaModal(e, editId) {
   e.preventDefault();
   const existing = editId ? state.siswa.find(x => x.id === editId) : {};
+  const guruIdVal = isSuperadmin() ? document.getElementById('smGuruId').value : state.user.guru_id;
   const rec = {
     ...existing,
     id: editId || uid('siswa'),
-    guru_id: state.user.guru_id,
+    guru_id: guruIdVal,
     nisn: document.getElementById('smNisn').value.trim(),
     nama: document.getElementById('smNama').value.trim(),
     kelas: document.getElementById('smKelas').value.trim(),
@@ -1018,7 +1169,7 @@ function renderDetailSiswa() {
 }
 
 // =====================================================================
-// 9. TAB PROFIL SISWA (7 ACCORDION)
+// 10. TAB PROFIL SISWA (7 ACCORDION)
 // =====================================================================
 function inputField(label, key, s, type = 'text', opts = null, disabled = false) {
   const val = s[key] || '';
@@ -1082,7 +1233,7 @@ function cancelEditProfil() { _profilDraft = null; state.editProfilMode = false;
 function updateDraft(id, key, val) {
   if (!_profilDraft) return;
   _profilDraft[key] = val;
-  if (key === 'tinggal_bersama') render(); // Refresh kunci wali
+  if (key === 'tinggal_bersama') render();
 }
 function toggleDraftArr(id, key, val) {
   if (!_profilDraft) return;
@@ -1144,8 +1295,6 @@ function renderProfilTab(origSiswa) {
   return `
     <div class="space-y-3">
       ${actionButtons}
-
-      <!-- Kartu Foto Profil -->
       <div class="m3-card p-4 flex items-center gap-4">
         <div class="relative">
           <img src="${s.foto || APP_LOGO_SVG}" onclick="openImgViewer('${s.foto || APP_LOGO_SVG}')" class="w-16 h-16 rounded-full object-cover border-2 border-primaryContainer cursor-zoom-in" />
@@ -1162,7 +1311,6 @@ function renderProfilTab(origSiswa) {
         </div>
       </div>
 
-      <!-- 1. Data Pribadi -->
       <div class="m3-card overflow-hidden">
         ${accHeader('p1', '1. Data Pribadi Siswa', `${p1Pct}%`)}
         ${state.openAccordion.p1 ? `
@@ -1184,7 +1332,6 @@ function renderProfilTab(origSiswa) {
         ` : ''}
       </div>
 
-      <!-- 2. Identitas Orang Tua -->
       <div class="m3-card overflow-hidden">
         ${accHeader('p2', '2. Identitas Orang Tua', `${p2Pct}%`)}
         ${state.openAccordion.p2 ? `
@@ -1219,7 +1366,6 @@ function renderProfilTab(origSiswa) {
         ` : ''}
       </div>
 
-      <!-- 3. Identitas Wali -->
       <div class="m3-card overflow-hidden">
         ${accHeader('p3', '3. Identitas Wali Murid', p3Pct)}
         ${state.openAccordion.p3 ? `
@@ -1241,7 +1387,6 @@ function renderProfilTab(origSiswa) {
         ` : ''}
       </div>
 
-      <!-- 4. Saudara Kandung -->
       <div class="m3-card overflow-hidden">
         ${accHeader('p4', '4. Data Saudara Kandung', (s.saudara_kandung || []).length ? 'Ada' : 'Tidak Ada')}
         ${state.openAccordion.p4 ? `
@@ -1257,7 +1402,6 @@ function renderProfilTab(origSiswa) {
         ` : ''}
       </div>
 
-      <!-- 5. Tempat Tinggal & Fasilitas -->
       <div class="m3-card overflow-hidden">
         ${accHeader('p5', '5. Tempat Tinggal & Fasilitas', `${p5Pct}%`)}
         ${state.openAccordion.p5 ? `
@@ -1273,7 +1417,6 @@ function renderProfilTab(origSiswa) {
         ` : ''}
       </div>
 
-      <!-- 6. Kesehatan & Cita-cita -->
       <div class="m3-card overflow-hidden">
         ${accHeader('p6', '6. Kesehatan & Cita-cita', `${p6Pct}%`)}
         ${state.openAccordion.p6 ? `
@@ -1290,7 +1433,6 @@ function renderProfilTab(origSiswa) {
         ` : ''}
       </div>
 
-      <!-- 7. Prestasi Siswa -->
       <div class="m3-card overflow-hidden">
         ${accHeader('p7', '7. Prestasi Siswa', (s.prestasi || []).length ? 'Ada' : 'Tidak Ada')}
         ${state.openAccordion.p7 ? `
@@ -1305,7 +1447,6 @@ function renderProfilTab(origSiswa) {
           </div>
         ` : ''}
       </div>
-
       ${actionButtons}
     </div>
   `;
@@ -1355,7 +1496,7 @@ function addPrestasi(e) {
 }
 
 // =====================================================================
-// 10. TAB CATATAN PEMBINAAN
+// 11. TAB CATATAN PEMBINAAN
 // =====================================================================
 function renderCatatanTab(s, canEdit) {
   const list = state.catatan.filter(c => c.siswa_id === s.id);
@@ -1461,7 +1602,7 @@ async function deleteCatatan(id) {
 }
 
 // =====================================================================
-// 11. TAB DOKUMEN SISWA
+// 12. TAB DOKUMEN SISWA
 // =====================================================================
 const DOK_SECTIONS = [
   { key: 'rapor_smt1', label: 'Rapor Semester 1' },
@@ -1535,7 +1676,7 @@ async function removeDok(siswaId, key, idx) {
 }
 
 // =====================================================================
-// 12. TAB LAPORAN & PDF GENERATOR (jsPDF)
+// 13. TAB LAPORAN & PDF GENERATOR (jsPDF)
 // =====================================================================
 function renderLaporanTab() {
   const siswaList = getFilteredSiswa();
@@ -1564,7 +1705,6 @@ function renderLaporanTab() {
         </button>
       </div>
 
-      <!-- Konfigurasi Kop & Tanda Tangan -->
       <div class="m3-card overflow-hidden">
         <button onclick="state.showKopConfig=!state.showKopConfig;render()" class="w-full p-4 flex justify-between items-center font-bold text-sm">
           <span>Konfigurasi Kop & Tanda Tangan</span>
@@ -1620,7 +1760,7 @@ async function savePrintSettings(e) {
   render();
 }
 
-function drawKop(doc, ps, isLandscape = false) {
+function drawKop(doc, ps) {
   const pw = doc.internal.pageSize.getWidth();
   if (ps.logo_left && ps.logo_left.startsWith('data:image')) try { doc.addImage(ps.logo_left, 'JPEG', 15, 10, 18, 18); } catch {}
   if (ps.logo_right && ps.logo_right.startsWith('data:image')) try { doc.addImage(ps.logo_right, 'JPEG', pw - 33, 10, 18, 18); } catch {}
@@ -1643,7 +1783,7 @@ function generatePDF() {
     const doc = new jsPDF('p', 'mm', 'a4');
     list.forEach((s, idx) => {
       if (idx > 0) doc.addPage();
-      drawKop(doc, ps, false);
+      drawKop(doc, ps);
       doc.setFontSize(12); doc.setFont('helvetica', 'bold');
       doc.text('PROFIL INDIVIDU MURID', 105, 38, { align: 'center' });
       doc.autoTable({
@@ -1654,6 +1794,7 @@ function generatePDF() {
         body: [
           ['Nama Lengkap / Panggilan', `${s.nama || '-'} (${s.nama_panggilan || '-'})`],
           ['NISN / Kelas', `${s.nisn || '-'} / ${s.kelas || '-'}`],
+          ['Guru Wali', getGuruName(s.guru_id)],
           ['Tempat, Tgl Lahir', `${s.tempat_lahir || '-'}, ${s.tanggal_lahir || '-'}`],
           ['Jenis Kelamin / Agama', `${s.jenis_kelamin || '-'} / ${s.agama || '-'}`],
           ['Alamat Domisili', s.alamat || '-'],
@@ -1671,7 +1812,7 @@ function generatePDF() {
       doc.text('Siswa Yang Bersangkutan', 145, y + 5);
       doc.text('Guru Wali,', 105, y + 25, { align: 'center' });
       doc.setFont('helvetica', 'bold');
-      doc.text(state.user.name || '', 105, y + 40, { align: 'center' });
+      doc.text(getGuruName(s.guru_id) || state.user.name || '', 105, y + 40, { align: 'center' });
       doc.setFont('helvetica', 'normal');
       doc.text(`NIP. ${ps.nip_guru || '-'}`, 105, y + 45, { align: 'center' });
     });
@@ -1679,14 +1820,14 @@ function generatePDF() {
     showToast('PDF Profil berhasil diunduh');
   } else if (state.repKategori === 'Catatan Pembinaan') {
     const doc = new jsPDF('l', 'mm', 'a4');
-    drawKop(doc, ps, true);
+    drawKop(doc, ps);
     doc.setFontSize(12); doc.setFont('helvetica', 'bold');
     doc.text('LAPORAN CATATAN PEMBINAAN SISWA', 148.5, 38, { align: 'center' });
     let curY = 44;
     list.forEach(s => {
       const cats = state.catatan.filter(c => c.siswa_id === s.id);
       doc.setFontSize(9); doc.setFont('helvetica', 'bold');
-      doc.text(`Nama: ${s.nama} | Kelas: ${s.kelas} | NISN: ${s.nisn}`, 15, curY);
+      doc.text(`Nama: ${s.nama} | Kelas: ${s.kelas} | NISN: ${s.nisn} | Wali: ${getGuruName(s.guru_id)}`, 15, curY);
       doc.autoTable({
         startY: curY + 2,
         theme: 'grid',
@@ -1707,7 +1848,7 @@ function generatePDF() {
     const doc = new jsPDF('p', 'mm', 'a4');
     list.forEach((s, idx) => {
       if (idx > 0) doc.addPage();
-      drawKop(doc, ps, false);
+      drawKop(doc, ps);
       doc.setFontSize(12); doc.setFont('helvetica', 'bold');
       doc.text('LAMPIRAN DOKUMEN SISWA', 105, 38, { align: 'center' });
       doc.setFontSize(9); doc.setFont('helvetica', 'normal');
@@ -1730,7 +1871,7 @@ function generatePDF() {
 }
 
 // =====================================================================
-// 13. BOOTSTRAP APLIKASI & SERVICE WORKER
+// 14. BOOTSTRAP APLIKASI & SERVICE WORKER
 // =====================================================================
 (async function init() {
   if ('serviceWorker' in navigator) {
