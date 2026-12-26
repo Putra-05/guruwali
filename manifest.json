@@ -1,0 +1,24 @@
+{
+  "name": "Guru Wali Ku - E-Monitoring & Pembinaan Siswa",
+  "short_name": "Guru Wali Ku",
+  "description": "Aplikasi E-Monitoring & Pembinaan Siswa berbasis PWA Offline-First",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#FEFBFF",
+  "theme_color": "#0056D2",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='36' fill='%230056D2'/%3E%3Cpath d='M96 42L36 74l60 32 60-32-60-32zm-36 46v30c0 14 16 26 36 26s36-12 36-26V88l-36 19-36-19z' fill='%23FFFFFF'/%3E%3C/svg%3E",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%230056D2'/%3E%3Cpath d='M256 112L96 198l160 86 160-86-160-86zm-96 122v80c0 38 42 70 96 70s96-32 96-70v-80l-96 51-96-51z' fill='%23FFFFFF'/%3E%3C/svg%3E",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
