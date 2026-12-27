@@ -34,7 +34,7 @@
   <script src="https://unpkg.com/lucide@latest"></script>
   <script src="./config.js"></script>
   <style>
-    body { font-family: 'Inter', sans-serif; background-color: #FEFBFF; -webkit-tap-highlight-color: transparent; }
+    body { font-family: 'Inter', sans-serif; background-color: #F4F7FC; -webkit-tap-highlight-color: transparent; }
     .dark body { background-color: #0F172A; color: #F1F5F9; }
     .m3-card { background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.04); }
     .dark .m3-card { background: #1E293B; border-color: #334155; }
@@ -42,10 +42,7 @@
     .dark .field-empty { border-color: #F87171 !important; background-color: rgba(239,68,68,0.12) !important; }
     .hide-scrollbar::-webkit-scrollbar { display: none; }
     .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
-    .app-container { max-width: 960px; margin: 0 auto; min-height: 100vh; display: flex; flex-direction: column; }
-    @media (min-width: 768px) {
-      .bottom-nav-wrap { max-width: 960px; left: 50%; transform: translateX(-50%); border-radius: 20px 20px 0 0; }
-    }
+    .app-container { min-height: 100vh; display: flex; flex-direction: column; }
     .modal-backdrop { position: fixed; inset: 0; background: rgba(15,23,42,0.55); z-index: 60; display: flex; align-items: center; justify-content: center; padding: 16px; backdrop-filter: blur(2px); }
     .modal-box { width: 100%; max-width: 560px; max-height: 90vh; overflow-y: auto; border-radius: 20px; }
   </style>
@@ -157,6 +154,30 @@ function isSuperadmin() { return state.user?.role === 'Superadmin'; }
 function isGuru() { return state.user?.role === 'Guru'; }
 function isGuruOrAdmin() { return isSuperadmin() || isGuru(); }
 
+function getNavItems() {
+  if (isSuperadmin()) {
+    return [
+      { id: 'forum', icon: 'message-square', label: 'Forum' },
+      { id: 'guru', icon: 'shield-check', label: 'Guru' },
+      { id: 'siswa', icon: 'users', label: 'Siswa' },
+      { id: 'laporan', icon: 'file-text', label: 'Laporan' }
+    ];
+  } else if (isGuru()) {
+    return [
+      { id: 'forum', icon: 'message-square', label: 'Forum' },
+      { id: 'siswa', icon: 'users', label: 'Siswa' },
+      { id: 'laporan', icon: 'file-text', label: 'Laporan' }
+    ];
+  } else {
+    return [
+      { id: 'forum', icon: 'message-square', label: 'Forum' },
+      { id: 'profil', icon: 'user', label: 'Profil' },
+      { id: 'catatan', icon: 'clipboard-list', label: 'Catatan' },
+      { id: 'dokumen', icon: 'folder-open', label: 'Dokumen' }
+    ];
+  }
+}
+
 // Kompresi gambar Canvas -> JPEG quality 0.6
 function compressImage(file, maxWidth = 1024, quality = 0.6) {
   return new Promise((resolve, reject) => {
@@ -259,7 +280,6 @@ if (window.APP_CONFIG && window.APP_CONFIG.isConfigured() && window.supabase) {
   sb = window.supabase.createClient(window.APP_CONFIG.SUPABASE_URL, window.APP_CONFIG.SUPABASE_ANON_KEY);
 }
 
-// Seed data awal lokal jika IndexedDB kosong
 async function seedLocalIfEmpty() {
   const users = await idbGetAll('users');
   const hasSuperadmin = users.some(u => u.role === 'Superadmin');
@@ -376,10 +396,10 @@ const state = {
   dark: localStorage.getItem('gwk_dark') === '1',
   syncStatus: navigator.onLine ? 'online' : 'offline',
   pendingCount: 0,
-  tab: 'forum', // forum | guru | siswa | laporan | profil | catatan | dokumen
-  view: 'home', // home | manage_siswa | detail_siswa
+  tab: 'forum',
+  view: 'home',
   selectedYear: getCurrentAcademicYearStart(),
-  filterGuruId: 'ALL', // Khusus Superadmin
+  filterGuruId: 'ALL',
   selectedSiswaId: null,
   detailTab: 'profil',
   editProfilMode: false,
@@ -456,7 +476,7 @@ function calcSectionPercent(s, keys) {
 }
 
 // =====================================================================
-// 5. RENDER UTAMA
+// 5. RENDER UTAMA (RESPONSIF: SIDEBAR DESKTOP + BOTTOM NAV MOBILE)
 // =====================================================================
 function render() {
   const app = document.getElementById('app');
@@ -464,15 +484,58 @@ function render() {
     app.innerHTML = renderLogin();
   } else {
     app.innerHTML = `
-      ${renderHeader()}
-      <main class="flex-1 px-4 pt-3 pb-24">
-        ${renderMainContent()}
-      </main>
-      ${renderBottomNav()}
+      <div class="min-h-screen flex bg-[#F4F7FC] dark:bg-slate-900">
+        <!-- Sidebar Desktop (muncul hanya di layar >= lg) -->
+        ${renderDesktopSidebar()}
+        <!-- Area Konten Utama -->
+        <div class="flex-1 flex flex-col min-w-0">
+          ${renderHeader()}
+          <main class="flex-1 w-full max-w-6xl mx-auto px-4 lg:px-8 pt-4 pb-24 lg:pb-10">
+            ${renderMainContent()}
+          </main>
+          ${renderBottomNav()}
+        </div>
+      </div>
     `;
   }
   lucide.createIcons();
   updateSyncBadge();
+}
+
+function renderDesktopSidebar() {
+  const items = getNavItems();
+  const roleLabel = isSuperadmin() ? 'Superadmin' : isGuru() ? 'Guru Wali' : 'Siswa';
+  return `
+    <aside class="hidden lg:flex flex-col w-64 shrink-0 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 sticky top-0 h-screen p-4">
+      <div class="flex items-center gap-3 px-2 py-3 mb-4 border-b border-slate-100 dark:border-slate-800">
+        <img src="${APP_LOGO_SVG}" class="w-10 h-10 rounded-xl shadow-sm shrink-0" />
+        <div class="min-w-0">
+          <h1 class="text-base font-bold text-primary leading-tight">Guru Wali Ku</h1>
+          <p class="text-[11px] text-slate-400 truncate">E-Monitoring Siswa</p>
+        </div>
+      </div>
+      <nav class="flex-1 space-y-1">
+        ${items.map(it => {
+          const active = state.tab === it.id;
+          return `
+            <button onclick="switchTab('${it.id}')" class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition ${active ? 'bg-primaryContainer text-primary dark:bg-primary/20' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'}">
+              <i data-lucide="${it.icon}" class="w-5 h-5"></i>
+              <span>${it.label}</span>
+            </button>
+          `;
+        }).join('')}
+      </nav>
+      <div class="pt-4 mt-4 border-t border-slate-100 dark:border-slate-800 space-y-3">
+        <div class="px-2">
+          <p class="text-[11px] font-semibold text-primary">${roleLabel}</p>
+          <p class="text-xs font-bold truncate">${escapeHtml(state.user.name)}</p>
+        </div>
+        <button onclick="handleLogout()" class="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-red-50 dark:bg-red-900/20 text-error text-xs font-semibold hover:bg-red-100">
+          <i data-lucide="log-out" class="w-4 h-4"></i> Keluar
+        </button>
+      </div>
+    </aside>
+  `;
 }
 
 function renderLogin() {
@@ -514,19 +577,19 @@ function renderLogin() {
 function renderHeader() {
   const greet = isSuperadmin() ? 'Panel Superadmin' : isGuru() ? 'Halo Guru Wali' : 'Halo, Selamat Datang!';
   return `
-    <header class="sticky top-0 z-40 bg-white/90 dark:bg-slate-900/90 backdrop-blur border-b border-slate-200 dark:border-slate-800 px-4 py-3">
-      <div class="flex items-center justify-between gap-2">
+    <header class="sticky top-0 z-40 bg-white/90 dark:bg-slate-900/90 backdrop-blur border-b border-slate-200 dark:border-slate-800 px-4 lg:px-8 py-3">
+      <div class="w-full max-w-6xl mx-auto flex items-center justify-between gap-2">
         <div class="flex items-center gap-2.5 min-w-0">
-          <img src="${APP_LOGO_SVG}" class="w-9 h-9 rounded-xl shrink-0" />
+          <img src="${APP_LOGO_SVG}" class="w-9 h-9 rounded-xl shrink-0 lg:hidden" />
           <div class="min-w-0">
             <p class="text-[11px] text-secondary dark:text-slate-400 leading-tight">${greet}</p>
-            <h2 class="text-sm font-bold truncate">${escapeHtml(state.user.name)}</h2>
+            <h2 class="text-sm lg:text-base font-bold truncate">${escapeHtml(state.user.name)}</h2>
           </div>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
           <button onclick="syncNow()" id="syncStatusBadge" class="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700"></button>
           <button onclick="toggleDark()" class="p-2 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800" title="Mode Gelap"><i data-lucide="${state.dark ? 'sun' : 'moon'}" class="w-4 h-4"></i></button>
-          <button onclick="handleLogout()" class="p-2 rounded-full text-error hover:bg-red-50 dark:hover:bg-red-900/20" title="Keluar"><i data-lucide="log-out" class="w-4 h-4"></i></button>
+          <button onclick="handleLogout()" class="lg:hidden p-2 rounded-full text-error hover:bg-red-50 dark:hover:bg-red-900/20" title="Keluar"><i data-lucide="log-out" class="w-4 h-4"></i></button>
         </div>
       </div>
     </header>
@@ -534,30 +597,9 @@ function renderHeader() {
 }
 
 function renderBottomNav() {
-  let items = [];
-  if (isSuperadmin()) {
-    items = [
-      { id: 'forum', icon: 'message-square', label: 'Forum' },
-      { id: 'guru', icon: 'shield-check', label: 'Guru' },
-      { id: 'siswa', icon: 'users', label: 'Siswa' },
-      { id: 'laporan', icon: 'file-text', label: 'Laporan' }
-    ];
-  } else if (isGuru()) {
-    items = [
-      { id: 'forum', icon: 'message-square', label: 'Forum' },
-      { id: 'siswa', icon: 'users', label: 'Siswa' },
-      { id: 'laporan', icon: 'file-text', label: 'Laporan' }
-    ];
-  } else {
-    items = [
-      { id: 'forum', icon: 'message-square', label: 'Forum' },
-      { id: 'profil', icon: 'user', label: 'Profil' },
-      { id: 'catatan', icon: 'clipboard-list', label: 'Catatan' },
-      { id: 'dokumen', icon: 'folder-open', label: 'Dokumen' }
-    ];
-  }
+  const items = getNavItems();
   return `
-    <nav class="bottom-nav-wrap fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-t border-slate-200 dark:border-slate-800 px-2 py-1.5 flex justify-around">
+    <nav class="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-t border-slate-200 dark:border-slate-800 px-2 py-1.5 flex justify-around">
       ${items.map(it => {
         const active = state.tab === it.id;
         return `
@@ -655,7 +697,7 @@ function renderManageGuru() {
     <div class="space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 class="text-base font-bold">Kelola Akun Guru Wali</h3>
+          <h3 class="text-base lg:text-lg font-bold">Kelola Akun Guru Wali</h3>
           <p class="text-xs text-slate-400">Total ${gurus.length} Guru terdaftar • ${state.siswa.length} Siswa keseluruhan</p>
         </div>
         <button onclick="openGuruModal()" class="px-3.5 py-2 rounded-xl bg-primary text-white text-xs font-semibold flex items-center gap-1.5">
@@ -664,7 +706,7 @@ function renderManageGuru() {
       </div>
 
       ${gurus.length === 0 ? emptyState('Belum ada akun guru. Klik "Tambah Guru" untuk menambahkan.') : `
-        <div class="grid gap-3 sm:grid-cols-2">
+        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           ${gurus.map(g => {
             const count = state.siswa.filter(s => s.guru_id === g.guru_id).length;
             return `
@@ -760,8 +802,7 @@ function renderForumTab() {
     ? state.forum
     : state.forum.filter(p => p.guru_id === state.user.guru_id || p.guru_id === 'ALL');
   return `
-    <div class="space-y-4">
-      <!-- Trigger Post Baru -->
+    <div class="max-w-3xl mx-auto space-y-4">
       <div class="m3-card p-3 flex items-center gap-3 cursor-pointer" onclick="openPostModal()">
         <img src="${APP_LOGO_SVG}" class="w-9 h-9 rounded-full" />
         <div class="flex-1 px-3 py-2 rounded-full bg-slate-100 dark:bg-slate-800 text-sm text-slate-400">Bagikan Informasi atau pertanyaan.</div>
@@ -793,7 +834,7 @@ function renderForumTab() {
               ` : ''}
             </div>
             <p class="text-sm whitespace-pre-wrap leading-relaxed">${escapeHtml(p.content)}</p>
-            ${p.photo ? `<img src="${p.photo}" onclick="openImgViewer('${p.photo}')" class="w-full max-h-80 object-cover rounded-xl cursor-zoom-in border border-slate-200 dark:border-slate-700" />` : ''}
+            ${p.photo ? `<img src="${p.photo}" onclick="openImgViewer('${p.photo}')" class="w-full max-h-96 object-cover rounded-xl cursor-zoom-in border border-slate-200 dark:border-slate-700" />` : ''}
             <div class="pt-2 border-t border-slate-100 dark:border-slate-700">
               <button onclick="state.expandedComments['${p.id}']=!state.expandedComments['${p.id}'];render()" class="flex items-center gap-1.5 text-xs font-semibold text-primary">
                 <i data-lucide="message-circle" class="w-4 h-4"></i> ${comments.length} Komentar ${isExp ? '(Tutup)' : '(Lihat)'}
@@ -948,7 +989,7 @@ function renderDaftarSiswa() {
     <div class="space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 class="text-base font-bold">${isSuperadmin() ? 'Seluruh Data Siswa' : 'Daftar Siswa Wali'}</h3>
+          <h3 class="text-base lg:text-lg font-bold">${isSuperadmin() ? 'Seluruh Data Siswa' : 'Daftar Siswa Wali'}</h3>
           <p class="text-xs text-slate-400">Menampilkan ${list.length} siswa aktif</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
@@ -968,7 +1009,7 @@ function renderDaftarSiswa() {
       </div>
 
       ${list.length === 0 ? emptyState('Tidak ada siswa pada filter ini. Klik "Kelola Data" untuk menambahkan.') : `
-        <div class="grid gap-3 sm:grid-cols-2">
+        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           ${list.map(s => {
             const pct = calcProfileCompletion(s);
             const barColor = pct < 40 ? 'bg-red-500' : pct < 80 ? 'bg-amber-500' : 'bg-emerald-500';
@@ -1021,7 +1062,7 @@ function renderManageSiswa() {
         </div>
       </div>
 
-      <div class="space-y-2.5">
+      <div class="grid gap-2.5 lg:grid-cols-2">
         ${list.map(s => `
           <div class="m3-card p-3.5 flex items-center justify-between gap-3">
             <div class="min-w-0">
@@ -1207,7 +1248,7 @@ function checkboxGroup(label, key, s, items) {
   return `
     <div>
       <label class="text-[11px] font-semibold text-slate-500 block mb-1.5">${label}</label>
-      <div class="grid sm:grid-cols-2 gap-1.5">
+      <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-1.5">
         ${items.map(it => {
           const checked = arr.includes(it);
           return `
@@ -1314,7 +1355,7 @@ function renderProfilTab(origSiswa) {
       <div class="m3-card overflow-hidden">
         ${accHeader('p1', '1. Data Pribadi Siswa', `${p1Pct}%`)}
         ${state.openAccordion.p1 ? `
-          <div class="px-4 pb-4 grid sm:grid-cols-2 gap-3 border-t border-slate-100 dark:border-slate-700 pt-3">
+          <div class="px-4 pb-4 grid sm:grid-cols-2 lg:grid-cols-3 gap-3 border-t border-slate-100 dark:border-slate-700 pt-3">
             ${inputField('Nama Lengkap', 'nama', s)}
             ${inputField('Nama Panggilan', 'nama_panggilan', s)}
             ${inputField('Tempat Lahir', 'tempat_lahir', s)}
@@ -1327,7 +1368,7 @@ function renderProfilTab(origSiswa) {
             ${inputField('Asal Sekolah (SMP/MTS)', 'asal_sekolah', s)}
             ${inputField('Tahun Diterima', 'tahun_diterima', s)}
             ${inputField('Diterima di Kelas', 'diterima_di_kelas', s)}
-            <div class="sm:col-span-2">${inputField('Alamat Domisili', 'alamat', s, 'textarea')}</div>
+            <div class="sm:col-span-2 lg:col-span-3">${inputField('Alamat Domisili', 'alamat', s, 'textarea')}</div>
           </div>
         ` : ''}
       </div>
@@ -1337,7 +1378,7 @@ function renderProfilTab(origSiswa) {
         ${state.openAccordion.p2 ? `
           <div class="px-4 pb-4 space-y-4 border-t border-slate-100 dark:border-slate-700 pt-3">
             <h4 class="font-bold text-xs text-primary">Ayah Kandung</h4>
-            <div class="grid sm:grid-cols-2 gap-3">
+            <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
               ${inputField('Nama Ayah', 'nama_ayah', s)}
               ${inputField('Status', 'status_ayah', s, 'text', OPTIONS.statusOrtu)}
               ${inputField('Tempat Lahir', 'tempat_lahir_ayah', s)}
@@ -1350,7 +1391,7 @@ function renderProfilTab(origSiswa) {
               ${inputField('Alamat', 'alamat_ayah', s)}
             </div>
             <h4 class="font-bold text-xs text-primary pt-2">Ibu Kandung</h4>
-            <div class="grid sm:grid-cols-2 gap-3">
+            <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
               ${inputField('Nama Ibu', 'nama_ibu', s)}
               ${inputField('Status', 'status_ibu', s, 'text', OPTIONS.statusOrtu)}
               ${inputField('Tempat Lahir', 'tempat_lahir_ibu', s)}
@@ -1371,7 +1412,7 @@ function renderProfilTab(origSiswa) {
         ${state.openAccordion.p3 ? `
           <div class="px-4 pb-4 border-t border-slate-100 dark:border-slate-700 pt-3">
             ${waliLocked ? `<div class="mb-3 p-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 text-amber-800 dark:text-amber-200 text-xs flex items-center gap-2"><i data-lucide="lock" class="w-4 h-4 shrink-0"></i> Bagian ini terkunci otomatis karena siswa tinggal bersama Orang tua.</div>` : ''}
-            <div class="grid sm:grid-cols-2 gap-3">
+            <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
               ${inputField('Nama Wali', 'nama_wali', s, 'text', null, waliLocked)}
               ${inputField('Hubungan Keluarga', 'hubungan_keluarga_wali', s, 'text', null, waliLocked)}
               ${inputField('Tempat Lahir', 'tempat_lahir_wali', s, 'text', null, waliLocked)}
@@ -1406,7 +1447,7 @@ function renderProfilTab(origSiswa) {
         ${accHeader('p5', '5. Tempat Tinggal & Fasilitas', `${p5Pct}%`)}
         ${state.openAccordion.p5 ? `
           <div class="px-4 pb-4 space-y-3 border-t border-slate-100 dark:border-slate-700 pt-3">
-            <div class="grid sm:grid-cols-2 gap-3">
+            <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
               ${inputField('Jarak ke Sekolah', 'jarak_sekolah', s)}
               ${inputField('Kondisi Ruang Belajar', 'kondisi_ruang_belajar', s, 'text', OPTIONS.ruangBelajar)}
               ${inputField('Berangkat ke Sekolah', 'berangkat_sekolah_dengan', s, 'text', OPTIONS.berangkatDengan)}
@@ -1421,7 +1462,7 @@ function renderProfilTab(origSiswa) {
         ${accHeader('p6', '6. Kesehatan & Cita-cita', `${p6Pct}%`)}
         ${state.openAccordion.p6 ? `
           <div class="px-4 pb-4 space-y-3 border-t border-slate-100 dark:border-slate-700 pt-3">
-            <div class="grid sm:grid-cols-2 gap-3">
+            <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
               ${inputField('Riwayat Penyakit', 'penyakit', s)}
               ${inputField('Cita-Cita', 'cita_cita', s)}
               ${inputField('Aktivitas Luar Sekolah', 'aktivitas_luar_sekolah', s)}
@@ -1507,40 +1548,44 @@ function renderCatatanTab(s, canEdit) {
           <i data-lucide="plus-circle" class="w-4 h-4"></i> Input Catatan Baru
         </button>
       ` : ''}
-      ${list.length === 0 ? emptyState('Belum ada catatan pembinaan.') : list.map(c => {
-        const pos = c.kategori === 'Positif(Apresiasi)';
-        return `
-          <div class="m3-card p-4 space-y-2.5">
-            <div class="flex justify-between items-start gap-2">
-              <div class="flex flex-wrap items-center gap-2">
-                <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full ${pos ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'}">${c.kategori}</span>
-                <span class="text-xs text-slate-400">${escapeHtml(c.tanggal)}</span>
-              </div>
-              ${canEdit ? `
-                <div class="flex gap-1">
-                  <button onclick="openCatatanModal('${s.id}','${c.id}')" class="p-1.5 rounded-lg bg-secondaryContainer text-primary"><i data-lucide="edit-2" class="w-3.5 h-3.5"></i></button>
-                  <button onclick="deleteCatatan('${c.id}')" class="p-1.5 rounded-lg bg-red-50 text-error"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+      ${list.length === 0 ? emptyState('Belum ada catatan pembinaan.') : `
+        <div class="grid gap-3 lg:grid-cols-2">
+          ${list.map(c => {
+            const pos = c.kategori === 'Positif(Apresiasi)';
+            return `
+              <div class="m3-card p-4 space-y-2.5">
+                <div class="flex justify-between items-start gap-2">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full ${pos ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'}">${c.kategori}</span>
+                    <span class="text-xs text-slate-400">${escapeHtml(c.tanggal)}</span>
+                  </div>
+                  ${canEdit ? `
+                    <div class="flex gap-1">
+                      <button onclick="openCatatanModal('${s.id}','${c.id}')" class="p-1.5 rounded-lg bg-secondaryContainer text-primary"><i data-lucide="edit-2" class="w-3.5 h-3.5"></i></button>
+                      <button onclick="deleteCatatan('${c.id}')" class="p-1.5 rounded-lg bg-red-50 text-error"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                    </div>
+                  ` : ''}
                 </div>
-              ` : ''}
-            </div>
-            <h4 class="font-bold text-sm">${escapeHtml(c.topik)}</h4>
-            <div class="text-xs bg-slate-50 dark:bg-slate-800/70 p-2.5 rounded-xl">
-              <p class="font-bold text-[10px] text-slate-400 uppercase mb-0.5">Analisis Penyebab</p>
-              <p>${escapeHtml(c.penyebab || '-')}</p>
-            </div>
-            <div class="text-xs bg-primaryContainer/40 p-2.5 rounded-xl">
-              <p class="font-bold text-[10px] text-primary uppercase mb-0.5">Tindak Lanjut / Apresiasi</p>
-              <p>${escapeHtml(c.tindak_lanjut || '-')}</p>
-            </div>
-            ${(c.foto1 || c.foto2) ? `
-              <div class="grid grid-cols-2 gap-2 pt-1">
-                ${c.foto1 ? `<img src="${c.foto1}" onclick="openImgViewer('${c.foto1}')" class="h-28 w-full object-cover rounded-xl cursor-zoom-in border" />` : ''}
-                ${c.foto2 ? `<img src="${c.foto2}" onclick="openImgViewer('${c.foto2}')" class="h-28 w-full object-cover rounded-xl cursor-zoom-in border" />` : ''}
+                <h4 class="font-bold text-sm">${escapeHtml(c.topik)}</h4>
+                <div class="text-xs bg-slate-50 dark:bg-slate-800/70 p-2.5 rounded-xl">
+                  <p class="font-bold text-[10px] text-slate-400 uppercase mb-0.5">Analisis Penyebab</p>
+                  <p>${escapeHtml(c.penyebab || '-')}</p>
+                </div>
+                <div class="text-xs bg-primaryContainer/40 p-2.5 rounded-xl">
+                  <p class="font-bold text-[10px] text-primary uppercase mb-0.5">Tindak Lanjut / Apresiasi</p>
+                  <p>${escapeHtml(c.tindak_lanjut || '-')}</p>
+                </div>
+                ${(c.foto1 || c.foto2) ? `
+                  <div class="grid grid-cols-2 gap-2 pt-1">
+                    ${c.foto1 ? `<img src="${c.foto1}" onclick="openImgViewer('${c.foto1}')" class="h-28 w-full object-cover rounded-xl cursor-zoom-in border" />` : ''}
+                    ${c.foto2 ? `<img src="${c.foto2}" onclick="openImgViewer('${c.foto2}')" class="h-28 w-full object-cover rounded-xl cursor-zoom-in border" />` : ''}
+                  </div>
+                ` : ''}
               </div>
-            ` : ''}
-          </div>
-        `;
-      }).join('')}
+            `;
+          }).join('')}
+        </div>
+      `}
     </div>
   `;
 }
@@ -1620,31 +1665,33 @@ function renderDokumenTab(s) {
       <button onclick="state.editDokumenMode=!state.editDokumenMode;render()" class="w-full py-2.5 rounded-xl ${state.editDokumenMode ? 'bg-emerald-600 text-white' : 'bg-primaryContainer text-primary'} text-sm font-bold">
         ${state.editDokumenMode ? 'Selesai Mengatur' : 'Edit & Tambah Dokumen'}
       </button>
-      ${DOK_SECTIONS.map(sec => {
-        const imgs = Array.isArray(s[sec.key]) ? s[sec.key] : [];
-        const open = !!state.openAccordion[sec.key];
-        return `
-          <div class="m3-card overflow-hidden">
-            ${accHeader(sec.key, sec.label, `${imgs.length}/3`)}
-            ${open ? `
-              <div class="px-4 pb-4 pt-2 border-t border-slate-100 dark:border-slate-700 grid grid-cols-3 gap-2">
-                ${imgs.map((src, i) => `
-                  <div class="relative aspect-square rounded-xl overflow-hidden border">
-                    <img src="${src}" onclick="${state.editDokumenMode ? `removeDok('${s.id}','${sec.key}',${i})` : `openImgViewer('${src}')`}" class="w-full h-full object-cover cursor-pointer" />
-                    ${state.editDokumenMode ? `<span class="absolute top-1 right-1 bg-error text-white text-[10px] px-1.5 py-0.5 rounded-full">Hapus</span>` : ''}
-                  </div>
-                `).join('')}
-                ${(state.editDokumenMode && imgs.length < 3) ? `
-                  <label class="aspect-square rounded-xl border-2 border-dashed border-primary/50 flex flex-col items-center justify-center text-primary cursor-pointer text-xs font-semibold">
-                    <i data-lucide="plus" class="w-6 h-6"></i>Tambah
-                    <input type="file" accept="image/*" class="hidden" onchange="addDok(event,'${s.id}','${sec.key}')" />
-                  </label>
-                ` : ''}
-              </div>
-            ` : ''}
-          </div>
-        `;
-      }).join('')}
+      <div class="grid gap-3 lg:grid-cols-2">
+        ${DOK_SECTIONS.map(sec => {
+          const imgs = Array.isArray(s[sec.key]) ? s[sec.key] : [];
+          const open = !!state.openAccordion[sec.key];
+          return `
+            <div class="m3-card overflow-hidden">
+              ${accHeader(sec.key, sec.label, `${imgs.length}/3`)}
+              ${open ? `
+                <div class="px-4 pb-4 pt-2 border-t border-slate-100 dark:border-slate-700 grid grid-cols-3 gap-2">
+                  ${imgs.map((src, i) => `
+                    <div class="relative aspect-square rounded-xl overflow-hidden border">
+                      <img src="${src}" onclick="${state.editDokumenMode ? `removeDok('${s.id}','${sec.key}',${i})` : `openImgViewer('${src}')`}" class="w-full h-full object-cover cursor-pointer" />
+                      ${state.editDokumenMode ? `<span class="absolute top-1 right-1 bg-error text-white text-[10px] px-1.5 py-0.5 rounded-full">Hapus</span>` : ''}
+                    </div>
+                  `).join('')}
+                  ${(state.editDokumenMode && imgs.length < 3) ? `
+                    <label class="aspect-square rounded-xl border-2 border-dashed border-primary/50 flex flex-col items-center justify-center text-primary cursor-pointer text-xs font-semibold">
+                      <i data-lucide="plus" class="w-6 h-6"></i>Tambah
+                      <input type="file" accept="image/*" class="hidden" onchange="addDok(event,'${s.id}','${sec.key}')" />
+                    </label>
+                  ` : ''}
+                </div>
+              ` : ''}
+            </div>
+          `;
+        }).join('')}
+      </div>
     </div>
   `;
 }
@@ -1682,8 +1729,8 @@ function renderLaporanTab() {
   const siswaList = getFilteredSiswa();
   const ps = state.printSettings || {};
   return `
-    <div class="space-y-4">
-      <div class="m3-card p-4 space-y-3">
+    <div class="grid gap-4 lg:grid-cols-2 items-start">
+      <div class="m3-card p-5 space-y-3">
         <h3 class="font-bold text-base flex items-center gap-2"><i data-lucide="printer" class="w-5 h-5 text-primary"></i> Cetak Dokumen Laporan</h3>
         <div>
           <label class="text-xs font-semibold">Kategori Laporan</label>
@@ -1706,12 +1753,12 @@ function renderLaporanTab() {
       </div>
 
       <div class="m3-card overflow-hidden">
-        <button onclick="state.showKopConfig=!state.showKopConfig;render()" class="w-full p-4 flex justify-between items-center font-bold text-sm">
+        <button onclick="state.showKopConfig=!state.showKopConfig;render()" class="w-full p-5 flex justify-between items-center font-bold text-sm">
           <span>Konfigurasi Kop & Tanda Tangan</span>
           <i data-lucide="${state.showKopConfig ? 'chevron-up' : 'chevron-down'}" class="w-4 h-4"></i>
         </button>
         ${state.showKopConfig ? `
-          <form onsubmit="savePrintSettings(event)" class="px-4 pb-4 space-y-3 border-t border-slate-100 dark:border-slate-700 pt-3">
+          <form onsubmit="savePrintSettings(event)" class="px-5 pb-5 space-y-3 border-t border-slate-100 dark:border-slate-700 pt-3">
             <div class="grid grid-cols-2 gap-3">
               <label class="border border-dashed rounded-xl p-2 text-center text-xs cursor-pointer">
                 ${ps.logo_left ? `<img src="${ps.logo_left}" class="h-10 mx-auto mb-1"/>` : ''}
