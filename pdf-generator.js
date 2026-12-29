@@ -1,13 +1,13 @@
-/
-=====================================================================
-MODUL CETAK PDF LENGKAP - GURU WALI KU
-Menggunakan jsPDF & jsPDF-AutoTable
-Mendukung:
-PDF Profil Lengkap + Foto Profil (A4 Portrait)
-PDF Catatan Pembinaan + Foto Dokumentasi di Sel Tabel (A4 Landscape)
-PDF Dokumen Rapor & Lainnya + Grid Foto (A4 Portrait)
-=====================================================================
-*/
+/*
+ * =====================================================================
+ * MODUL CETAK PDF LENGKAP - GURU WALI KU
+ * Menggunakan jsPDF & jsPDF-AutoTable
+ * Mendukung:
+ * 1. PDF Profil Lengkap + Foto Profil (A4 Portrait)
+ * 2. PDF Catatan Pembinaan + Foto Dokumentasi di Sel Tabel (A4 Landscape)
+ * 3. PDF Dokumen Rapor & Lainnya + Grid Foto (A4 Portrait)
+ * =====================================================================
+ */
 
 (function (global) {
 // Helper: Ubah link Google Drive ke direct CDN lh3 jika belum diubah
