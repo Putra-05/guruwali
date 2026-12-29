@@ -2095,25 +2095,31 @@ function drawKop(doc, ps) {
   doc.line(15, 30, pw - 15, 30);
 }
 
-async function handleCetakPDF(jenisLaporan) {
-     // Ambil siswaTarget (array siswa yang dipilih / semua siswa)
-     const siswaTarget = selectedSiswaId === 'ALL'
-       ? filteredSiswa
-       : filteredSiswa.filter(s => s.id === selectedSiswaId);
+async function generatePDF() {
+  const ps = state.printSettings || {};
+  const list = getFilteredSiswa().filter(s => state.repSiswaId === 'ALL' || s.id === state.repSiswaId);
+  if (list.length === 0) return showToast('Tidak ada data siswa untuk dicetak');
 
-     if (!siswaTarget.length) {
-       alert('Pilih minimal 1 siswa untuk dicetak.');
-       return;
-     }
+  const guruName = state.user?.name || 'Guru Wali';
 
-     if (jenisLaporan === 'profil') {
-       await window.GuruWaliPDF.generateProfilPDF(siswaTarget, printSettings, currentUser.name);
-     } else if (jenisLaporan === 'catatan') {
-       await window.GuruWaliPDF.generateCatatanPDF(siswaTarget, allCatatan, printSettings, currentUser.name);
-     } else if (jenisLaporan === 'dokumen') {
-       await window.GuruWaliPDF.generateDokumenPDF(siswaTarget, printSettings);
-     }
-   }
+  try {
+    showToast('Menyiapkan PDF beserta foto, mohon tunggu...');
+
+    if (state.repKategori === 'Profil') {
+      await window.GuruWaliPDF.generateProfilPDF(list, ps, guruName);
+      showToast('PDF Profil lengkap beserta foto berhasil diunduh');
+    } else if (state.repKategori === 'Catatan Pembinaan') {
+      await window.GuruWaliPDF.generateCatatanPDF(list, state.catatan || [], ps, guruName);
+      showToast('PDF Catatan Pembinaan beserta foto berhasil diunduh');
+    } else {
+      await window.GuruWaliPDF.generateDokumenPDF(list, ps);
+      showToast('PDF Lampiran Dokumen beserta foto berhasil diunduh');
+    }
+  } catch (err) {
+    console.error('Error generatePDF:', err);
+    showToast('Gagal membuat PDF. Pastikan pdf-generator.js sudah dimuat.');
+  }
+}
 // =====================================================================
 // 14. BOOTSTRAP APLIKASI & SERVICE WORKER
 // =====================================================================
