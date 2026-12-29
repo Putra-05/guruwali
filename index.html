@@ -34,6 +34,7 @@
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
   <script src="./config.js"></script>
+  <script src="pdf-generator.js"></script>
   <style>
     body {
       font-family: 'Inter', sans-serif;
@@ -2094,103 +2095,25 @@ function drawKop(doc, ps) {
   doc.line(15, 30, pw - 15, 30);
 }
 
-function generatePDF() {
-  const { jsPDF } = window.jspdf;
-  const ps = state.printSettings || {};
-  const list = getFilteredSiswa().filter(s => state.repSiswaId === 'ALL' || s.id === state.repSiswaId);
-  if (list.length === 0) return showToast('Tidak ada data siswa untuk dicetak');
+async function handleCetakPDF(jenisLaporan) {
+     // Ambil siswaTarget (array siswa yang dipilih / semua siswa)
+     const siswaTarget = selectedSiswaId === 'ALL'
+       ? filteredSiswa
+       : filteredSiswa.filter(s => s.id === selectedSiswaId);
 
-  if (state.repKategori === 'Profil') {
-    const doc = new jsPDF('p', 'mm', 'a4');
-    list.forEach((s, idx) => {
-      if (idx > 0) doc.addPage();
-      drawKop(doc, ps);
-      doc.setFontSize(12); doc.setFont('helvetica', 'bold');
-      doc.text('PROFIL INDIVIDU MURID', 105, 38, { align: 'center' });
-      doc.autoTable({
-        startY: 43,
-        theme: 'grid',
-        styles: { fontSize: 8.5, cellPadding: 2 },
-        head: [['DATA PRIBADI', 'KETERANGAN']],
-        body: [
-          ['Nama Lengkap / Panggilan', `${s.nama || '-'} (${s.nama_panggilan || '-'})`],
-          ['NISN / Kelas', `${s.nisn || '-'} / ${s.kelas || '-'}`],
-          ['Guru Wali', getGuruName(s.guru_id)],
-          ['Tempat, Tgl Lahir', `${s.tempat_lahir || '-'}, ${s.tanggal_lahir || '-'}`],
-          ['Jenis Kelamin / Agama', `${s.jenis_kelamin || '-'} / ${s.agama || '-'}`],
-          ['Alamat Domisili', s.alamat || '-'],
-          ['Tinggal Bersama / No HP', `${s.tinggal_bersama || '-'} / ${s.no_hp || '-'}`],
-          ['Nama Ayah / Pekerjaan', `${s.nama_ayah || '-'} / ${s.pekerjaan_ayah || '-'}`],
-          ['Nama Ibu / Pekerjaan', `${s.nama_ibu || '-'} / ${s.pekerjaan_ibu || '-'}`],
-          ...(s.tinggal_bersama !== 'Orang tua' ? [['Nama Wali / Hubungan', `${s.nama_wali || '-'} / ${s.hubungan_keluarga_wali || '-'}`]] : []),
-          ['Cita-cita / Hobi', `${s.cita_cita || '-'} / ${s.hobi || '-'}`]
-        ]
-      });
-      const y = doc.lastAutoTable.finalY + 12;
-      doc.setFontSize(9); doc.setFont('helvetica', 'normal');
-      doc.text('Mengetahui,', 30, y);
-      doc.text('Orang Tua / Wali', 30, y + 5);
-      doc.text('Siswa Yang Bersangkutan', 145, y + 5);
-      doc.text('Guru Wali,', 105, y + 25, { align: 'center' });
-      doc.setFont('helvetica', 'bold');
-      doc.text(getGuruName(s.guru_id) || state.user.name || '', 105, y + 40, { align: 'center' });
-      doc.setFont('helvetica', 'normal');
-      doc.text(`NIP. ${ps.nip_guru || '-'}`, 105, y + 45, { align: 'center' });
-    });
-    doc.save('Laporan_Profil_Siswa.pdf');
-    showToast('PDF Profil berhasil diunduh');
-  } else if (state.repKategori === 'Catatan Pembinaan') {
-    const doc = new jsPDF('l', 'mm', 'a4');
-    drawKop(doc, ps);
-    doc.setFontSize(12); doc.setFont('helvetica', 'bold');
-    doc.text('LAPORAN CATATAN PEMBINAAN SISWA', 148.5, 38, { align: 'center' });
-    let curY = 44;
-    list.forEach(s => {
-      const cats = state.catatan.filter(c => c.siswa_id === s.id);
-      doc.setFontSize(9); doc.setFont('helvetica', 'bold');
-      doc.text(`Nama: ${s.nama} | Kelas: ${s.kelas} | NISN: ${s.nisn} | Wali: ${getGuruName(s.guru_id)}`, 15, curY);
-      doc.autoTable({
-        startY: curY + 2,
-        theme: 'grid',
-        styles: { fontSize: 8 },
-        head: [['No', 'Tanggal', 'Kategori', 'Topik/Peristiwa', 'Penyebab', 'Tindak Lanjut']],
-        body: cats.length ? cats.map((c, i) => [i + 1, c.tanggal, c.kategori, c.topik, c.penyebab || '-', c.tindak_lanjut || '-']) : [['-', '-', '-', 'Belum ada catatan', '-', '-']]
-      });
-      curY = doc.lastAutoTable.finalY + 8;
-    });
-    doc.setFontSize(9); doc.setFont('helvetica', 'normal');
-    doc.text('Mengetahui Waka Kurikulum,', 40, curY + 10);
-    doc.text(`${ps.kota_ttd || 'Kerinci'}, Guru Wali`, 220, curY + 10);
-    doc.text(`${ps.nama_waka || '-'} (NIP. ${ps.nip_waka || '-'})`, 40, curY + 28);
-    doc.text(`${state.user.name} (NIP. ${ps.nip_guru || '-'})`, 220, curY + 28);
-    doc.save('Laporan_Catatan_Pembinaan.pdf');
-    showToast('PDF Catatan Pembinaan berhasil diunduh');
-  } else {
-    const doc = new jsPDF('p', 'mm', 'a4');
-    list.forEach((s, idx) => {
-      if (idx > 0) doc.addPage();
-      drawKop(doc, ps);
-      doc.setFontSize(12); doc.setFont('helvetica', 'bold');
-      doc.text('LAMPIRAN DOKUMEN SISWA', 105, 38, { align: 'center' });
-      doc.setFontSize(9); doc.setFont('helvetica', 'normal');
-      doc.text(`Nama: ${s.nama}  |  Kelas: ${s.kelas}  |  NISN: ${s.nisn}`, 15, 45);
-      let y = 52;
-      DOK_SECTIONS.forEach(sec => {
-        const imgs = Array.isArray(s[sec.key]) ? s[sec.key] : [];
-        if (!imgs.length) return;
-        if (y > 230) { doc.addPage(); y = 20; }
-        doc.setFont('helvetica', 'bold'); doc.text(sec.label, 15, y); y += 4;
-        imgs.forEach((img, i) => {
-          if (img.startsWith('data:image')) try { doc.addImage(img, 'JPEG', 15 + i * 62, y, 56, 56); } catch {}
-        });
-        y += 64;
-      });
-    });
-    doc.save('Lampiran_Dokumen_Siswa.pdf');
-    showToast('PDF Dokumen berhasil diunduh');
-  }
-}
+     if (!siswaTarget.length) {
+       alert('Pilih minimal 1 siswa untuk dicetak.');
+       return;
+     }
 
+     if (jenisLaporan === 'profil') {
+       await window.GuruWaliPDF.generateProfilPDF(siswaTarget, printSettings, currentUser.name);
+     } else if (jenisLaporan === 'catatan') {
+       await window.GuruWaliPDF.generateCatatanPDF(siswaTarget, allCatatan, printSettings, currentUser.name);
+     } else if (jenisLaporan === 'dokumen') {
+       await window.GuruWaliPDF.generateDokumenPDF(siswaTarget, printSettings);
+     }
+   }
 // =====================================================================
 // 14. BOOTSTRAP APLIKASI & SERVICE WORKER
 // =====================================================================
