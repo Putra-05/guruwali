@@ -27,24 +27,71 @@
       }
     }
   </script>
-  <!-- Library CDN: Supabase, jsPDF, AutoTable, Lucide Icons -->
+  <!-- Library CDN: Supabase, jsPDF, AutoTable, SheetJS (Excel), Lucide Icons -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
   <script src="./config.js"></script>
   <style>
-    body { font-family: 'Inter', sans-serif; background-color: #F4F7FC; -webkit-tap-highlight-color: transparent; }
-    .dark body { background-color: #0F172A; color: #F1F5F9; }
-    .m3-card { background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.04); }
-    .dark .m3-card { background: #1E293B; border-color: #334155; }
+    body {
+      font-family: 'Inter', sans-serif;
+      background:
+        radial-gradient(at 0% 0%, rgba(0, 86, 210, 0.08) 0px, transparent 45%),
+        radial-gradient(at 100% 100%, rgba(99, 102, 241, 0.09) 0px, transparent 45%),
+        #F4F7FC;
+      background-attachment: fixed;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .dark body {
+      background:
+        radial-gradient(at 0% 0%, rgba(30, 64, 175, 0.22) 0px, transparent 45%),
+        radial-gradient(at 100% 100%, rgba(79, 70, 229, 0.16) 0px, transparent 45%),
+        #0B1120;
+      color: #F1F5F9;
+    }
+    .m3-card {
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(226, 232, 240, 0.85);
+      border-radius: 20px;
+      box-shadow: 0 4px 20px -2px rgba(15, 23, 42, 0.04), 0 1px 3px rgba(15, 23, 42, 0.02);
+      transition: transform 0.2s cubic-bezier(0.2, 0, 0, 1), box-shadow 0.2s ease, border-color 0.2s ease;
+    }
+    .dark .m3-card {
+      background: rgba(30, 41, 59, 0.82);
+      border-color: rgba(51, 65, 85, 0.75);
+      box-shadow: 0 8px 24px -4px rgba(0, 0, 0, 0.35);
+    }
+    .m3-card-interactive:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 12px 28px -6px rgba(0, 86, 210, 0.14);
+    }
+    .btn-primary-grad {
+      background: linear-gradient(135deg, #0056D2 0%, #3B5BDB 100%);
+      color: #FFFFFF;
+      box-shadow: 0 4px 14px -2px rgba(0, 86, 210, 0.35);
+      transition: transform 0.15s ease, box-shadow 0.2s ease, opacity 0.2s ease;
+    }
+    .btn-primary-grad:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 6px 20px -2px rgba(0, 86, 210, 0.45);
+      opacity: 0.96;
+    }
+    .btn-primary-grad:active { transform: translateY(0); }
     .field-empty { border-color: #EF4444 !important; background-color: #FEF2F2 !important; }
     .dark .field-empty { border-color: #F87171 !important; background-color: rgba(239,68,68,0.12) !important; }
     .hide-scrollbar::-webkit-scrollbar { display: none; }
     .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
     .app-container { min-height: 100vh; display: flex; flex-direction: column; }
-    .modal-backdrop { position: fixed; inset: 0; background: rgba(15,23,42,0.55); z-index: 60; display: flex; align-items: center; justify-content: center; padding: 16px; backdrop-filter: blur(2px); }
-    .modal-box { width: 100%; max-width: 560px; max-height: 90vh; overflow-y: auto; border-radius: 20px; }
+    .modal-backdrop { position: fixed; inset: 0; background: rgba(15,23,42,0.55); z-index: 60; display: flex; align-items: center; justify-content: center; padding: 16px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+    .modal-box { width: 100%; max-width: 560px; max-height: 90vh; overflow-y: auto; border-radius: 24px; animation: modalPop 0.22s cubic-bezier(0.16, 1, 0.3, 1); }
+    @keyframes modalPop {
+      from { opacity: 0; transform: scale(0.95) translateY(8px); }
+      to { opacity: 1; transform: scale(1) translateY(0); }
+    }
   </style>
 </head>
 <body class="text-slate-800 antialiased">
@@ -485,9 +532,7 @@ function render() {
   } else {
     app.innerHTML = `
       <div class="min-h-screen flex bg-[#F4F7FC] dark:bg-slate-900">
-        <!-- Sidebar Desktop (muncul hanya di layar >= lg) -->
         ${renderDesktopSidebar()}
-        <!-- Area Konten Utama -->
         <div class="flex-1 flex flex-col min-w-0">
           ${renderHeader()}
           <main class="flex-1 w-full max-w-6xl mx-auto px-4 lg:px-8 pt-4 pb-24 lg:pb-10">
@@ -505,33 +550,39 @@ function render() {
 function renderDesktopSidebar() {
   const items = getNavItems();
   const roleLabel = isSuperadmin() ? 'Superadmin' : isGuru() ? 'Guru Wali' : 'Siswa';
+  const initials = (state.user?.name || 'U').split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
   return `
-    <aside class="hidden lg:flex flex-col w-64 shrink-0 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 sticky top-0 h-screen p-4">
-      <div class="flex items-center gap-3 px-2 py-3 mb-4 border-b border-slate-100 dark:border-slate-800">
-        <img src="${APP_LOGO_SVG}" class="w-10 h-10 rounded-xl shadow-sm shrink-0" />
+    <aside class="hidden lg:flex flex-col w-68 shrink-0 bg-white/85 dark:bg-slate-900/85 backdrop-blur-xl border-r border-slate-200/70 dark:border-slate-800 sticky top-0 h-screen p-5">
+      <div class="flex items-center gap-3.5 px-2 py-2.5 mb-6">
+        <div class="p-1.5 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 shadow-lg shadow-blue-500/25">
+          <img src="${APP_LOGO_SVG}" class="w-9 h-9 rounded-xl shrink-0" />
+        </div>
         <div class="min-w-0">
-          <h1 class="text-base font-bold text-primary leading-tight">Guru Wali Ku</h1>
-          <p class="text-[11px] text-slate-400 truncate">E-Monitoring Siswa</p>
+          <h1 class="text-base font-extrabold tracking-tight bg-gradient-to-r from-primary to-indigo-600 bg-clip-text text-transparent leading-tight">Guru Wali Ku</h1>
+          <p class="text-[11px] font-medium text-slate-400 truncate">E-Monitoring & Pembinaan</p>
         </div>
       </div>
-      <nav class="flex-1 space-y-1">
+      <nav class="flex-1 space-y-1.5">
         ${items.map(it => {
           const active = state.tab === it.id;
           return `
-            <button onclick="switchTab('${it.id}')" class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition ${active ? 'bg-primaryContainer text-primary dark:bg-primary/20' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'}">
+            <button onclick="switchTab('${it.id}')" class="w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-semibold transition-all duration-200 ${active ? 'btn-primary-grad' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-slate-800/80'}">
               <i data-lucide="${it.icon}" class="w-5 h-5"></i>
               <span>${it.label}</span>
             </button>
           `;
         }).join('')}
       </nav>
-      <div class="pt-4 mt-4 border-t border-slate-100 dark:border-slate-800 space-y-3">
-        <div class="px-2">
-          <p class="text-[11px] font-semibold text-primary">${roleLabel}</p>
-          <p class="text-xs font-bold truncate">${escapeHtml(state.user.name)}</p>
+      <div class="pt-4 mt-4 border-t border-slate-200/70 dark:border-slate-800 space-y-3">
+        <div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 flex items-center gap-3">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-primary to-indigo-500 text-white text-xs font-bold flex items-center justify-center shrink-0">${initials}</div>
+          <div class="min-w-0">
+            <p class="text-[10px] font-bold uppercase tracking-wider text-primary">${roleLabel}</p>
+            <p class="text-xs font-bold truncate">${escapeHtml(state.user.name)}</p>
+          </div>
         </div>
-        <button onclick="handleLogout()" class="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-red-50 dark:bg-red-900/20 text-error text-xs font-semibold hover:bg-red-100">
-          <i data-lucide="log-out" class="w-4 h-4"></i> Keluar
+        <button onclick="handleLogout()" class="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-2xl bg-red-50 dark:bg-red-900/20 text-error text-xs font-bold hover:bg-red-100 dark:hover:bg-red-900/30 transition">
+          <i data-lucide="log-out" class="w-4 h-4"></i> Keluar Akun
         </button>
       </div>
     </aside>
@@ -540,36 +591,40 @@ function renderDesktopSidebar() {
 
 function renderLogin() {
   return `
-    <div class="min-h-screen flex flex-col items-center justify-center px-6 py-10">
-      <div class="w-full max-w-sm m3-card p-6 space-y-5">
-        <div class="text-center space-y-2">
-          <img src="${APP_LOGO_SVG}" class="w-16 h-16 mx-auto rounded-2xl shadow-md" />
-          <h1 class="text-2xl font-bold text-primary">Guru Wali Ku</h1>
-          <p class="text-xs text-secondary dark:text-slate-400 font-medium">E-Monitoring & Pembinaan Siswa</p>
+    <div class="min-h-screen flex flex-col items-center justify-center px-5 py-10 relative overflow-hidden">
+      <div class="w-full max-w-sm m3-card p-7 space-y-6 relative z-10">
+        <div class="text-center space-y-2.5">
+          <div class="inline-flex p-2.5 rounded-3xl bg-gradient-to-br from-blue-600 to-indigo-600 shadow-xl shadow-blue-600/25">
+            <img src="${APP_LOGO_SVG}" class="w-14 h-14 rounded-2xl" />
+          </div>
+          <div>
+            <h1 class="text-2xl font-extrabold tracking-tight bg-gradient-to-r from-primary to-indigo-600 bg-clip-text text-transparent">Guru Wali Ku</h1>
+            <p class="text-xs text-slate-500 dark:text-slate-400 font-medium mt-0.5">E-Monitoring & Pembinaan Siswa</p>
+          </div>
         </div>
         <form onsubmit="handleLogin(event)" class="space-y-4">
           <div>
-            <label class="block text-xs font-semibold mb-1 text-slate-600 dark:text-slate-300">Username / NISN</label>
-            <input id="loginUser" required placeholder="superadmin, guru, atau NISN siswa" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 bg-transparent text-sm focus:outline-none focus:ring-2 focus:ring-primary" />
+            <label class="block text-xs font-bold mb-1.5 text-slate-600 dark:text-slate-300">Username / NISN</label>
+            <input id="loginUser" required placeholder="superadmin, guru, atau NISN siswa" class="w-full px-4 py-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/60 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 focus:bg-white dark:focus:bg-slate-800 transition" />
           </div>
           <div>
-            <label class="block text-xs font-semibold mb-1 text-slate-600 dark:text-slate-300">Password</label>
+            <label class="block text-xs font-bold mb-1.5 text-slate-600 dark:text-slate-300">Password</label>
             <div class="relative">
-              <input id="loginPass" type="${state.showPass ? 'text' : 'password'}" required placeholder="Masukkan password" class="w-full px-3.5 py-2.5 pr-10 rounded-xl border border-slate-300 dark:border-slate-600 bg-transparent text-sm focus:outline-none focus:ring-2 focus:ring-primary" />
-              <button type="button" onclick="state.showPass=!state.showPass;render()" class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400">
+              <input id="loginPass" type="${state.showPass ? 'text' : 'password'}" required placeholder="Masukkan password" class="w-full px-4 py-3 pr-11 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/60 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 focus:bg-white dark:focus:bg-slate-800 transition" />
+              <button type="button" onclick="state.showPass=!state.showPass;render()" class="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-primary transition">
                 <i data-lucide="${state.showPass ? 'eye-off' : 'eye'}" class="w-4 h-4"></i>
               </button>
             </div>
           </div>
-          <button type="submit" class="w-full py-2.5 rounded-xl bg-primary text-white font-semibold text-sm hover:opacity-95 shadow-sm">Masuk Aplikasi</button>
+          <button type="submit" class="w-full py-3 rounded-2xl btn-primary-grad font-bold text-sm">Masuk Aplikasi</button>
         </form>
-        <div class="text-[11px] text-center text-slate-400 bg-slate-50 dark:bg-slate-800/50 rounded-xl p-2.5 space-y-0.5">
-          <div><b>Demo Offline:</b></div>
+        <div class="text-[11px] text-center text-slate-500 dark:text-slate-400 bg-slate-50/90 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-700/60 rounded-2xl p-3 space-y-1">
+          <div class="font-bold text-slate-600 dark:text-slate-300">Akun Demo Offline</div>
           <div>Admin (<b>superadmin</b> / <b>123</b>) • Guru (<b>guru</b> / <b>123</b>)</div>
           <div>Siswa (<b>0081234567</b> / <b>123</b>)</div>
         </div>
       </div>
-      <p class="mt-6 text-[11px] text-slate-400">${window.APP_CONFIG.APP_COPYRIGHT}</p>
+      <p class="mt-6 text-[11px] font-medium text-slate-400">${window.APP_CONFIG.APP_COPYRIGHT}</p>
     </div>
   `;
 }
@@ -577,19 +632,19 @@ function renderLogin() {
 function renderHeader() {
   const greet = isSuperadmin() ? 'Panel Superadmin' : isGuru() ? 'Halo Guru Wali' : 'Halo, Selamat Datang!';
   return `
-    <header class="sticky top-0 z-40 bg-white/90 dark:bg-slate-900/90 backdrop-blur border-b border-slate-200 dark:border-slate-800 px-4 lg:px-8 py-3">
+    <header class="sticky top-0 z-40 bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl border-b border-slate-200/60 dark:border-slate-800/80 px-4 lg:px-8 py-3">
       <div class="w-full max-w-6xl mx-auto flex items-center justify-between gap-2">
-        <div class="flex items-center gap-2.5 min-w-0">
-          <img src="${APP_LOGO_SVG}" class="w-9 h-9 rounded-xl shrink-0 lg:hidden" />
+        <div class="flex items-center gap-3 min-w-0">
+          <img src="${APP_LOGO_SVG}" class="w-9 h-9 rounded-xl shadow-sm shrink-0 lg:hidden" />
           <div class="min-w-0">
-            <p class="text-[11px] text-secondary dark:text-slate-400 leading-tight">${greet}</p>
-            <h2 class="text-sm lg:text-base font-bold truncate">${escapeHtml(state.user.name)}</h2>
+            <p class="text-[11px] font-semibold text-primary leading-tight">${greet}</p>
+            <h2 class="text-sm lg:text-base font-extrabold tracking-tight truncate">${escapeHtml(state.user.name)}</h2>
           </div>
         </div>
-        <div class="flex items-center gap-1.5 shrink-0">
-          <button onclick="syncNow()" id="syncStatusBadge" class="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700"></button>
-          <button onclick="toggleDark()" class="p-2 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800" title="Mode Gelap"><i data-lucide="${state.dark ? 'sun' : 'moon'}" class="w-4 h-4"></i></button>
-          <button onclick="handleLogout()" class="lg:hidden p-2 rounded-full text-error hover:bg-red-50 dark:hover:bg-red-900/20" title="Keluar"><i data-lucide="log-out" class="w-4 h-4"></i></button>
+        <div class="flex items-center gap-2 shrink-0">
+          <button onclick="syncNow()" id="syncStatusBadge" class="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-semibold bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700 shadow-sm hover:border-primary/40 transition"></button>
+          <button onclick="toggleDark()" class="p-2 rounded-full bg-white dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700 shadow-sm hover:bg-slate-50 dark:hover:bg-slate-700 transition" title="Mode Gelap"><i data-lucide="${state.dark ? 'sun' : 'moon'}" class="w-4 h-4"></i></button>
+          <button onclick="handleLogout()" class="lg:hidden p-2 rounded-full bg-red-50 dark:bg-red-900/20 text-error hover:bg-red-100 transition" title="Keluar"><i data-lucide="log-out" class="w-4 h-4"></i></button>
         </div>
       </div>
     </header>
@@ -599,15 +654,15 @@ function renderHeader() {
 function renderBottomNav() {
   const items = getNavItems();
   return `
-    <nav class="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-t border-slate-200 dark:border-slate-800 px-2 py-1.5 flex justify-around">
+    <nav class="lg:hidden fixed bottom-3 left-3 right-3 z-40 bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border border-slate-200/80 dark:border-slate-700/80 shadow-xl shadow-slate-900/10 rounded-3xl px-2 py-1.5 flex justify-around">
       ${items.map(it => {
         const active = state.tab === it.id;
         return `
-          <button onclick="switchTab('${it.id}')" class="flex flex-col items-center gap-0.5 px-4 py-1.5 rounded-2xl transition ${active ? 'text-primary' : 'text-slate-500 dark:text-slate-400'}">
-            <div class="px-4 py-1 rounded-full ${active ? 'bg-primaryContainer dark:bg-primary/25' : ''}">
+          <button onclick="switchTab('${it.id}')" class="flex flex-col items-center gap-0.5 px-3 py-1 rounded-2xl transition-all duration-200 ${active ? 'text-primary' : 'text-slate-500 dark:text-slate-400'}">
+            <div class="px-4 py-1 rounded-full transition-all ${active ? 'bg-primaryContainer dark:bg-primary/25 scale-105' : ''}">
               <i data-lucide="${it.icon}" class="w-5 h-5"></i>
             </div>
-            <span class="text-[11px] font-semibold">${it.label}</span>
+            <span class="text-[10px] font-bold">${it.label}</span>
           </button>
         `;
       }).join('')}
@@ -968,7 +1023,7 @@ async function deleteComment(postId, cmtId) {
 function closeModal() { document.getElementById('modalRoot').innerHTML = ''; }
 
 // =====================================================================
-// 9. TAB DAFTAR SISWA & KELOLA DATA SISWA (GURU & SUPERADMIN)
+// 9. TAB DAFTAR SISWA, KELOLA DATA & IMPORT EXCEL (GURU & SUPERADMIN)
 // =====================================================================
 function getFilteredSiswa() {
   return state.siswa.filter(s => {
@@ -1008,30 +1063,32 @@ function renderDaftarSiswa() {
         </div>
       </div>
 
-      ${list.length === 0 ? emptyState('Tidak ada siswa pada filter ini. Klik "Kelola Data" untuk menambahkan.') : `
+      ${list.length === 0 ? emptyState('Tidak ada siswa pada filter ini. Klik "Kelola Data" untuk menambahkan atau import Excel.') : `
         <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           ${list.map(s => {
             const pct = calcProfileCompletion(s);
             const barColor = pct < 40 ? 'bg-red-500' : pct < 80 ? 'bg-amber-500' : 'bg-emerald-500';
             const initials = (s.nama || 'S').split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
             return `
-              <div onclick="state.selectedSiswaId='${s.id}';state.detailTab='profil';state.view='detail_siswa';render()" class="m3-card p-4 cursor-pointer hover:border-primary transition space-y-3">
-                <div class="flex items-center gap-3">
-                  ${s.foto ? `<img src="${s.foto}" class="w-12 h-12 rounded-full object-cover"/>` : `<div class="w-12 h-12 rounded-full bg-primaryContainer text-primary font-bold flex items-center justify-center">${initials}</div>`}
+              <div onclick="state.selectedSiswaId='${s.id}';state.detailTab='profil';state.view='detail_siswa';render()" class="m3-card m3-card-interactive p-4 cursor-pointer hover:border-primary/40 space-y-3">
+                <div class="flex items-center gap-3.5">
+                  ${s.foto ? `<img src="${s.foto}" class="w-12 h-12 rounded-2xl object-cover shadow-sm"/>` : `<div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-500 text-white font-bold flex items-center justify-center shadow-sm">${initials}</div>`}
                   <div class="min-w-0 flex-1">
                     <h4 class="font-bold text-sm truncate">${escapeHtml(s.nama)}</h4>
                     <p class="text-xs text-slate-500">${escapeHtml(s.kelas)} • NISN: ${escapeHtml(s.nisn)}</p>
-                    ${isSuperadmin() ? `<p class="text-[10px] text-primary font-medium truncate">Wali: ${escapeHtml(getGuruName(s.guru_id))}</p>` : ''}
+                    ${isSuperadmin() ? `<p class="text-[10px] text-primary font-semibold truncate">Wali: ${escapeHtml(getGuruName(s.guru_id))}</p>` : ''}
                   </div>
-                  <i data-lucide="chevron-right" class="w-4 h-4 text-slate-400"></i>
+                  <div class="w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-400">
+                    <i data-lucide="chevron-right" class="w-4 h-4"></i>
+                  </div>
                 </div>
                 <div>
-                  <div class="flex justify-between text-[11px] font-semibold mb-1">
+                  <div class="flex justify-between text-[11px] font-semibold mb-1.5">
                     <span class="text-slate-500">Kelengkapan Profil</span>
-                    <span>${pct}%</span>
+                    <span class="font-bold">${pct}%</span>
                   </div>
-                  <div class="w-full h-2 rounded-full bg-slate-100 dark:bg-slate-700 overflow-hidden">
-                    <div class="h-full ${barColor} rounded-full transition-all" style="width:${pct}%"></div>
+                  <div class="w-full h-2.5 rounded-full bg-slate-100 dark:bg-slate-700/80 overflow-hidden">
+                    <div class="h-full ${barColor} rounded-full transition-all duration-500" style="width:${pct}%"></div>
                   </div>
                 </div>
               </div>
@@ -1048,37 +1105,177 @@ function renderManageSiswa() {
   const years = getAcademicYearOptions();
   return `
     <div class="space-y-4">
-      <div class="flex items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
         <button onclick="state.view='home';render()" class="flex items-center gap-1 text-sm font-semibold text-primary">
           <i data-lucide="arrow-left" class="w-4 h-4"></i> Kembali
         </button>
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
           <select onchange="state.selectedYear=Number(this.value);render()" class="px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-xs font-semibold">
             ${years.map(y => `<option value="${y}" ${y === state.selectedYear ? 'selected' : ''}>${y}/${y + 1}</option>`).join('')}
           </select>
+          <button onclick="openImportExcelModal()" class="px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold flex items-center gap-1.5">
+            <i data-lucide="file-spreadsheet" class="w-4 h-4"></i> Import Excel
+          </button>
           <button onclick="openSiswaModal()" class="px-3.5 py-2 rounded-xl bg-primary text-white text-xs font-semibold flex items-center gap-1">
             <i data-lucide="plus" class="w-4 h-4"></i> Tambah Siswa
           </button>
         </div>
       </div>
 
-      <div class="grid gap-2.5 lg:grid-cols-2">
-        ${list.map(s => `
-          <div class="m3-card p-3.5 flex items-center justify-between gap-3">
-            <div class="min-w-0">
-              <h4 class="font-bold text-sm truncate">${escapeHtml(s.nama)}</h4>
-              <p class="text-xs text-slate-500">${escapeHtml(s.kelas)} • NISN: ${escapeHtml(s.nisn)} • TA ${s.tahun_ajaran_awal}/${s.tahun_ajaran_akhir}</p>
-              ${isSuperadmin() ? `<p class="text-[10px] text-primary">Guru Wali: ${escapeHtml(getGuruName(s.guru_id))}</p>` : ''}
+      ${list.length === 0 ? emptyState('Belum ada siswa. Tambah manual atau klik "Import Excel".') : `
+        <div class="grid gap-2.5 lg:grid-cols-2">
+          ${list.map(s => `
+            <div class="m3-card p-3.5 flex items-center justify-between gap-3">
+              <div class="min-w-0">
+                <h4 class="font-bold text-sm truncate">${escapeHtml(s.nama)}</h4>
+                <p class="text-xs text-slate-500">${escapeHtml(s.kelas)} • NISN: ${escapeHtml(s.nisn)} • TA ${s.tahun_ajaran_awal}/${s.tahun_ajaran_akhir}</p>
+                ${isSuperadmin() ? `<p class="text-[10px] text-primary">Guru Wali: ${escapeHtml(getGuruName(s.guru_id))}</p>` : ''}
+              </div>
+              <div class="flex gap-1 shrink-0">
+                <button onclick="openSiswaModal('${s.id}')" class="p-2 rounded-lg bg-secondaryContainer text-primary"><i data-lucide="edit-2" class="w-4 h-4"></i></button>
+                <button onclick="deleteSiswa('${s.id}')" class="p-2 rounded-lg bg-red-50 text-error"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+              </div>
             </div>
-            <div class="flex gap-1 shrink-0">
-              <button onclick="openSiswaModal('${s.id}')" class="p-2 rounded-lg bg-secondaryContainer text-primary"><i data-lucide="edit-2" class="w-4 h-4"></i></button>
-              <button onclick="deleteSiswa('${s.id}')" class="p-2 rounded-lg bg-red-50 text-error"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
-            </div>
+          `).join('')}
+        </div>
+      `}
+    </div>
+  `;
+}
+
+// --- FITUR IMPORT EXCEL ---
+function downloadExcelTemplate() {
+  if (!window.XLSX) return showToast('Library Excel belum termuat (cek koneksi internet).');
+  const y = state.selectedYear;
+  const sample = [
+    {
+      nisn: '0081112223',
+      nama: 'Andi Pratama',
+      kelas: 'X IPA 1',
+      password: '123456',
+      tahun_ajaran_awal: y,
+      tahun_ajaran_akhir: y + 1,
+      jenis_kelamin: 'Laki-Laki',
+      guru_id: isSuperadmin() ? 'guru-default-01' : state.user.guru_id
+    },
+    {
+      nisn: '0084445556',
+      nama: 'Siti Rahma',
+      kelas: 'X IPA 1',
+      password: '123456',
+      tahun_ajaran_awal: y,
+      tahun_ajaran_akhir: y + 1,
+      jenis_kelamin: 'Perempuan',
+      guru_id: isSuperadmin() ? 'guru-default-01' : state.user.guru_id
+    }
+  ];
+  const ws = XLSX.utils.json_to_sheet(sample);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Template_Siswa');
+  XLSX.writeFile(wb, 'Template_Import_Siswa_GuruWaliKu.xlsx');
+  showToast('Template Excel berhasil diunduh');
+}
+
+function openImportExcelModal() {
+  const gurus = state.users.filter(u => u.role === 'Guru');
+  document.getElementById('modalRoot').innerHTML = `
+    <div class="modal-backdrop" onclick="if(event.target===this) closeModal()">
+      <div class="m3-card modal-box p-5 space-y-4">
+        <div class="flex justify-between items-center">
+          <h3 class="font-bold flex items-center gap-2"><i data-lucide="file-spreadsheet" class="w-5 h-5 text-emerald-600"></i> Import Data Siswa dari Excel</h3>
+          <button type="button" onclick="closeModal()"><i data-lucide="x" class="w-5 h-5"></i></button>
+        </div>
+        <div class="text-xs text-slate-500 bg-slate-50 dark:bg-slate-800/60 p-3 rounded-xl space-y-1.5">
+          <p>Gunakan file <b>.xlsx</b> atau <b>.csv</b> dengan kolom wajib: <b>nisn, nama, kelas</b>.</p>
+          <p>Kolom opsional: <b>password, tahun_ajaran_awal, tahun_ajaran_akhir, jenis_kelamin</b>${isSuperadmin() ? ', <b>guru_id</b>' : ''}.</p>
+          <button type="button" onclick="downloadExcelTemplate()" class="mt-1 inline-flex items-center gap-1.5 text-primary font-bold hover:underline">
+            <i data-lucide="download" class="w-3.5 h-3.5"></i> Download Template Excel
+          </button>
+        </div>
+        ${isSuperadmin() ? `
+          <div>
+            <label class="text-xs font-semibold">Guru Wali Default (jika kolom guru_id kosong)</label>
+            <select id="impDefaultGuru" class="w-full mt-1 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-sm">
+              ${gurus.map(g => `<option value="${g.guru_id}">${escapeHtml(g.name)}</option>`).join('')}
+            </select>
           </div>
-        `).join('')}
+        ` : ''}
+        <div>
+          <label class="text-xs font-semibold block mb-1">Pilih File Excel (.xlsx / .csv)</label>
+          <input id="impExcelFile" type="file" accept=".xlsx,.xls,.csv" class="w-full text-xs file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100" />
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl border text-sm font-semibold">Batal</button>
+          <button type="button" onclick="processExcelImport()" class="px-5 py-2 rounded-xl bg-emerald-600 text-white text-sm font-semibold">Mulai Import</button>
+        </div>
       </div>
     </div>
   `;
+  lucide.createIcons();
+}
+
+async function processExcelImport() {
+  if (!window.XLSX) return showToast('Library Excel belum termuat (cek koneksi internet).');
+  const fileInput = document.getElementById('impExcelFile');
+  const file = fileInput?.files?.[0];
+  if (!file) return showToast('Pilih file Excel terlebih dahulu');
+
+  try {
+    const data = await file.arrayBuffer();
+    const wb = XLSX.read(data, { type: 'array' });
+    const sheet = wb.Sheets[wb.SheetNames[0]];
+    const rows = XLSX.utils.sheet_to_json(sheet, { defval: '' });
+    if (!rows.length) return showToast('File Excel kosong');
+
+    const defaultGuruId = isSuperadmin()
+      ? (document.getElementById('impDefaultGuru')?.value || 'guru-default-01')
+      : state.user.guru_id;
+
+    let added = 0, updated = 0;
+    for (const r of rows) {
+      const nisn = String(r.nisn ?? r.NISN ?? '').trim();
+      const nama = String(r.nama ?? r.Nama ?? r['Nama Lengkap'] ?? '').trim();
+      const kelas = String(r.kelas ?? r.Kelas ?? '').trim();
+      if (!nisn || !nama) continue;
+
+      const existing = state.siswa.find(s => String(s.nisn) === nisn);
+      const rec = {
+        ...(existing || {}),
+        id: existing?.id || uid('siswa'),
+        guru_id: isSuperadmin() ? (String(r.guru_id || '').trim() || defaultGuruId) : state.user.guru_id,
+        nisn,
+        nama,
+        kelas: kelas || existing?.kelas || '-',
+        password: String(r.password ?? r.Password ?? existing?.password ?? '123456'),
+        tahun_ajaran_awal: Number(r.tahun_ajaran_awal || existing?.tahun_ajaran_awal || state.selectedYear),
+        tahun_ajaran_akhir: Number(r.tahun_ajaran_akhir || existing?.tahun_ajaran_akhir || state.selectedYear + 1),
+        jenis_kelamin: String(r.jenis_kelamin || existing?.jenis_kelamin || ''),
+        tinggal_bersama: existing?.tinggal_bersama || 'Orang tua',
+        saudara_kandung: existing?.saudara_kandung || [],
+        prestasi: existing?.prestasi || [],
+        rapor_smt1: existing?.rapor_smt1 || [],
+        rapor_smt2: existing?.rapor_smt2 || [],
+        rapor_smt3: existing?.rapor_smt3 || [],
+        rapor_smt4: existing?.rapor_smt4 || [],
+        rapor_smt5: existing?.rapor_smt5 || [],
+        rapor_smt6: existing?.rapor_smt6 || [],
+        dokumen_lain: existing?.dokumen_lain || [],
+        fasilitas_belajar: existing?.fasilitas_belajar || [],
+        masalah_belajar: existing?.masalah_belajar || [],
+        kesukaran_cita_cita: existing?.kesukaran_cita_cita || []
+      };
+      await idbPut('siswa', rec);
+      await enqueueSync('siswa', 'upsert', rec);
+      if (existing) updated++; else added++;
+    }
+    await loadAllStateFromIDB();
+    closeModal();
+    showToast(`Import selesai: ${added} siswa baru, ${updated} diperbarui`);
+    render();
+    if (sb && navigator.onLine) syncNow(true);
+  } catch (err) {
+    showToast('Gagal membaca file Excel: ' + err.message);
+  }
 }
 
 function openSiswaModal(editId = null) {
@@ -1723,33 +1920,50 @@ async function removeDok(siswaId, key, idx) {
 }
 
 // =====================================================================
-// 13. TAB LAPORAN & PDF GENERATOR (jsPDF)
+// 13. TAB LAPORAN, PDF GENERATOR & BACKUP / RESTORE DATA
 // =====================================================================
 function renderLaporanTab() {
   const siswaList = getFilteredSiswa();
   const ps = state.printSettings || {};
   return `
     <div class="grid gap-4 lg:grid-cols-2 items-start">
-      <div class="m3-card p-5 space-y-3">
-        <h3 class="font-bold text-base flex items-center gap-2"><i data-lucide="printer" class="w-5 h-5 text-primary"></i> Cetak Dokumen Laporan</h3>
-        <div>
-          <label class="text-xs font-semibold">Kategori Laporan</label>
-          <select onchange="state.repKategori=this.value" class="w-full mt-1 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-sm">
-            <option value="Profil" ${state.repKategori === 'Profil' ? 'selected' : ''}>Profil</option>
-            <option value="Catatan Pembinaan" ${state.repKategori === 'Catatan Pembinaan' ? 'selected' : ''}>Catatan Pembinaan</option>
-            <option value="Dokumen" ${state.repKategori === 'Dokumen' ? 'selected' : ''}>Dokumen</option>
-          </select>
+      <div class="space-y-4">
+        <div class="m3-card p-5 space-y-3">
+          <h3 class="font-bold text-base flex items-center gap-2"><i data-lucide="printer" class="w-5 h-5 text-primary"></i> Cetak Dokumen Laporan</h3>
+          <div>
+            <label class="text-xs font-semibold">Kategori Laporan</label>
+            <select onchange="state.repKategori=this.value" class="w-full mt-1 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-sm">
+              <option value="Profil" ${state.repKategori === 'Profil' ? 'selected' : ''}>Profil</option>
+              <option value="Catatan Pembinaan" ${state.repKategori === 'Catatan Pembinaan' ? 'selected' : ''}>Catatan Pembinaan</option>
+              <option value="Dokumen" ${state.repKategori === 'Dokumen' ? 'selected' : ''}>Dokumen</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-xs font-semibold">Filter Nama Siswa</label>
+            <select onchange="state.repSiswaId=this.value" class="w-full mt-1 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-sm">
+              <option value="ALL">Semua Siswa (${siswaList.length})</option>
+              ${siswaList.map(s => `<option value="${s.id}" ${state.repSiswaId === s.id ? 'selected' : ''}>${escapeHtml(s.nama)} (${escapeHtml(s.kelas)})</option>`).join('')}
+            </select>
+          </div>
+          <button onclick="generatePDF()" class="w-full py-2.5 rounded-xl bg-primary text-white font-semibold text-sm flex items-center justify-center gap-2">
+            <i data-lucide="download" class="w-4 h-4"></i> Download PDF
+          </button>
         </div>
-        <div>
-          <label class="text-xs font-semibold">Filter Nama Siswa</label>
-          <select onchange="state.repSiswaId=this.value" class="w-full mt-1 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-sm">
-            <option value="ALL">Semua Siswa (${siswaList.length})</option>
-            ${siswaList.map(s => `<option value="${s.id}" ${state.repSiswaId === s.id ? 'selected' : ''}>${escapeHtml(s.nama)} (${escapeHtml(s.kelas)})</option>`).join('')}
-          </select>
+
+        <!-- BACKUP & RESTORE DATA APLIKASI -->
+        <div class="m3-card p-5 space-y-3">
+          <h3 class="font-bold text-base flex items-center gap-2"><i data-lucide="database-backup" class="w-5 h-5 text-emerald-600"></i> Backup & Restore Data</h3>
+          <p class="text-xs text-slate-500">Unduh seluruh data aplikasi (Akun, Siswa, Catatan Pembinaan, Forum, & Pengaturan Kop) dalam satu file <b>.json</b> sebagai cadangan aman.</p>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <button onclick="downloadBackupJSON()" class="w-full py-2.5 rounded-xl bg-emerald-600 text-white font-semibold text-xs flex items-center justify-center gap-1.5">
+              <i data-lucide="download" class="w-4 h-4"></i> Download Backup (.json)
+            </button>
+            <label class="w-full py-2.5 rounded-xl bg-secondaryContainer text-primary font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer">
+              <i data-lucide="upload" class="w-4 h-4"></i> Restore Backup
+              <input type="file" accept=".json" class="hidden" onchange="restoreBackupJSON(event)" />
+            </label>
+          </div>
         </div>
-        <button onclick="generatePDF()" class="w-full py-2.5 rounded-xl bg-primary text-white font-semibold text-sm flex items-center justify-center gap-2">
-          <i data-lucide="download" class="w-4 h-4"></i> Download PDF
-        </button>
       </div>
 
       <div class="m3-card overflow-hidden">
@@ -1784,6 +1998,66 @@ function renderLaporanTab() {
       </div>
     </div>
   `;
+}
+
+async function downloadBackupJSON() {
+  const backup = {
+    app: 'Guru Wali Ku',
+    version: window.APP_CONFIG?.APP_VERSION || '1.0.0',
+    exported_at: new Date().toISOString(),
+    exported_by: state.user?.name || 'Unknown',
+    data: {
+      users: await idbGetAll('users'),
+      siswa: await idbGetAll('siswa'),
+      catatan_pembinaan: await idbGetAll('catatan_pembinaan'),
+      forum_posts: await idbGetAll('forum_posts'),
+      print_settings: await idbGetAll('print_settings')
+    }
+  };
+  const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const dateStr = new Date().toISOString().slice(0, 10);
+  a.href = url;
+  a.download = `Backup_GuruWaliKu_${dateStr}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+  showToast('File backup .json berhasil diunduh');
+}
+
+async function restoreBackupJSON(e) {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  if (!confirm('Restore data dari file backup ini? Data yang memiliki ID sama akan diperbarui.')) {
+    e.target.value = '';
+    return;
+  }
+  try {
+    const text = await file.text();
+    const parsed = JSON.parse(text);
+    const data = parsed.data || parsed;
+    const tables = ['users', 'siswa', 'catatan_pembinaan', 'forum_posts', 'print_settings'];
+    let count = 0;
+    for (const t of tables) {
+      if (Array.isArray(data[t])) {
+        for (const row of data[t]) {
+          if (row && row.id) {
+            await idbPut(t, row);
+            await enqueueSync(t, 'upsert', row);
+            count++;
+          }
+        }
+      }
+    }
+    await loadAllStateFromIDB();
+    showToast(`Restore berhasil (${count} baris data dipulihkan)`);
+    render();
+    if (sb && navigator.onLine) syncNow(true);
+  } catch (err) {
+    showToast('File backup tidak valid: ' + err.message);
+  } finally {
+    e.target.value = '';
+  }
 }
 
 async function savePrintSettings(e) {
