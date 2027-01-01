@@ -284,12 +284,12 @@ function openExitConfirmModal() {
           <i data-lucide="log-out" class="w-6 h-6"></i>
         </div>
         <div class="space-y-1">
-          <h3 class="font-bold text-base">Keluar dari Aplikasi?</h3>
-          <p class="text-xs text-slate-500 dark:text-slate-400">Anda sudah berada di halaman awal. Apakah Anda yakin ingin keluar dari Guru Wali Ku?</p>
+          <h3 class="font-bold text-base">Logout dari Akun?</h3>
+          <p class="text-xs text-slate-500 dark:text-slate-400">Anda sudah berada di halaman awal. Apakah Anda yakin ingin logout dan kembali ke halaman login?</p>
         </div>
         <div class="flex gap-2.5 pt-1">
           <button type="button" onclick="cancelExitApp()" class="flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition">Batal</button>
-          <button type="button" onclick="confirmExitApp()" class="flex-1 py-2.5 rounded-xl bg-error text-white text-sm font-semibold hover:opacity-90 transition">Keluar</button>
+          <button type="button" onclick="confirmLogoutApp()" class="flex-1 py-2.5 rounded-xl bg-error text-white text-sm font-semibold hover:opacity-90 transition">Logout</button>
         </div>
       </div>
     </div>
@@ -306,11 +306,14 @@ function cancelExitApp() {
   } catch (e) {}
 }
 
-function confirmExitApp() {
+function confirmLogoutApp() {
   _exitDialogOpen = false;
-  _allowExit = true;
   document.getElementById('modalRoot').innerHTML = '';
-  // Mundur melewati sentinel state agar keluar dari aplikasi / kembali ke halaman sebelumnya
+  handleLogout();
+}
+
+function exitAppNow() {
+  _allowExit = true;
   if (window.history.length > 1) {
     window.history.go(-2);
   } else {
@@ -330,7 +333,7 @@ window.addEventListener('popstate', function () {
     return;
   }
 
-  // 2. Jika dialog keluar sedang terbuka dan user menekan Back lagi -> tutup dialog
+  // 2. Jika dialog logout sedang terbuka dan user menekan Back lagi -> tutup dialog
   if (_exitDialogOpen) {
     cancelExitApp();
     return;
@@ -344,7 +347,13 @@ window.addEventListener('popstate', function () {
     return;
   }
 
-  // 4. Jika masih ada riwayat halaman sebelumnya di tumpukan navigasi, kembali ke sana
+  // 4. Jika berada di halaman Login -> langsung keluar aplikasi
+  if (!state.user) {
+    exitAppNow();
+    return;
+  }
+
+  // 5. Jika masih ada riwayat halaman sebelumnya di tumpukan navigasi, kembali ke sana
   if (_navStack.length > 0) {
     const prev = _navStack.pop();
     state.tab = prev.tab;
@@ -357,8 +366,8 @@ window.addEventListener('popstate', function () {
     return;
   }
 
-  // 5. Jika sedang tidak di tampilan 'home' pada tab saat ini (misal refresh langsung), kembalikan ke 'home'
-  if (state.user && state.view !== 'home') {
+  // 6. Jika sedang tidak di tampilan 'home' pada tab saat ini (misal refresh langsung), kembalikan ke 'home'
+  if (state.view !== 'home') {
     state.view = 'home';
     state.editProfilMode = false;
     state.editDokumenMode = false;
@@ -367,7 +376,7 @@ window.addEventListener('popstate', function () {
     return;
   }
 
-  // 6. Sudah di halaman awal -> tampilkan peringatan konfirmasi keluar aplikasi
+  // 7. Sudah di halaman awal (dalam keadaan login) -> tampilkan konfirmasi logout
   openExitConfirmModal();
 });
 
