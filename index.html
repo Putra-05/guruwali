@@ -226,6 +226,151 @@ function getNavItems() {
   }
 }
 
+// =====================================================================
+// SISTEM NAVIGASI & TOMBOL KEMBALI (BACK BUTTON HP / BROWSER)
+// =====================================================================
+// Menyimpan tumpukan riwayat halaman agar tombol Back kembali ke halaman sebelumnya
+let _navStack = [];
+let _exitDialogOpen = false;
+let _allowExit = false;
+
+function getCurrentRoute() {
+  return {
+    tab: state.tab,
+    view: state.view,
+    selectedSiswaId: state.selectedSiswaId,
+    detailTab: state.detailTab
+  };
+}
+
+function isSameRoute(a, b) {
+  return a && b &&
+    a.tab === b.tab &&
+    a.view === b.view &&
+    a.selectedSiswaId === b.selectedSiswaId &&
+    a.detailTab === b.detailTab;
+}
+
+// Push state ke tumpukan navigasi & History API browser
+function pushRoute(newRoute) {
+  const current = getCurrentRoute();
+  if (!isSameRoute(current, newRoute)) {
+    _navStack.push(current);
+    // Batasi ukuran stack agar hemat memori
+    if (_navStack.length > 30) _navStack.shift();
+    try {
+      window.history.pushState({ gwkApp: true, depth: _navStack.length }, '', window.location.href);
+    } catch (e) {}
+  }
+}
+
+function resetNavStack() {
+  _navStack = [];
+  _exitDialogOpen = false;
+  try {
+    window.history.replaceState({ gwkApp: true, isRoot: true }, '', window.location.href);
+    // Tambahkan 1 sentinel state agar tombol Back pertama memicu popstate
+    window.history.pushState({ gwkApp: true, depth: 0 }, '', window.location.href);
+  } catch (e) {}
+}
+
+function openExitConfirmModal() {
+  if (_exitDialogOpen) return;
+  _exitDialogOpen = true;
+  document.getElementById('modalRoot').innerHTML = `
+    <div class="modal-backdrop" onclick="if(event.target===this) cancelExitApp()">
+      <div class="m3-card modal-box p-6 space-y-4 max-w-sm text-center">
+        <div class="w-12 h-12 rounded-2xl bg-red-50 dark:bg-red-900/25 text-error mx-auto flex items-center justify-center">
+          <i data-lucide="log-out" class="w-6 h-6"></i>
+        </div>
+        <div class="space-y-1">
+          <h3 class="font-bold text-base">Keluar dari Aplikasi?</h3>
+          <p class="text-xs text-slate-500 dark:text-slate-400">Anda sudah berada di halaman awal. Apakah Anda yakin ingin keluar dari Guru Wali Ku?</p>
+        </div>
+        <div class="flex gap-2.5 pt-1">
+          <button type="button" onclick="cancelExitApp()" class="flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition">Batal</button>
+          <button type="button" onclick="confirmExitApp()" class="flex-1 py-2.5 rounded-xl bg-error text-white text-sm font-semibold hover:opacity-90 transition">Keluar</button>
+        </div>
+      </div>
+    </div>
+  `;
+  lucide.createIcons();
+}
+
+function cancelExitApp() {
+  _exitDialogOpen = false;
+  document.getElementById('modalRoot').innerHTML = '';
+  // Kembalikan sentinel state agar tombol Back berikutnya tetap tertangkap
+  try {
+    window.history.pushState({ gwkApp: true, depth: 0 }, '', window.location.href);
+  } catch (e) {}
+}
+
+function confirmExitApp() {
+  _exitDialogOpen = false;
+  _allowExit = true;
+  document.getElementById('modalRoot').innerHTML = '';
+  // Mundur melewati sentinel state agar keluar dari aplikasi / kembali ke halaman sebelumnya
+  if (window.history.length > 1) {
+    window.history.go(-2);
+  } else {
+    window.close();
+  }
+}
+
+// Listener utama tombol Back di HP (Android / PWA) & Browser
+window.addEventListener('popstate', function () {
+  if (_allowExit) return;
+
+  // 1. Jika Image Viewer sedang terbuka, tutup terlebih dahulu
+  const imgViewer = document.getElementById('imgViewer');
+  if (imgViewer && !imgViewer.classList.contains('hidden')) {
+    closeImgViewer();
+    try { window.history.pushState({ gwkApp: true }, '', window.location.href); } catch (e) {}
+    return;
+  }
+
+  // 2. Jika dialog keluar sedang terbuka dan user menekan Back lagi -> tutup dialog
+  if (_exitDialogOpen) {
+    cancelExitApp();
+    return;
+  }
+
+  // 3. Jika ada modal lain terbuka (misal modal tambah siswa/catatan/postingan), tutup modal
+  const modalRoot = document.getElementById('modalRoot');
+  if (modalRoot && modalRoot.innerHTML.trim() !== '') {
+    closeModal();
+    try { window.history.pushState({ gwkApp: true }, '', window.location.href); } catch (e) {}
+    return;
+  }
+
+  // 4. Jika masih ada riwayat halaman sebelumnya di tumpukan navigasi, kembali ke sana
+  if (_navStack.length > 0) {
+    const prev = _navStack.pop();
+    state.tab = prev.tab;
+    state.view = prev.view;
+    state.selectedSiswaId = prev.selectedSiswaId;
+    state.detailTab = prev.detailTab;
+    state.editProfilMode = false;
+    state.editDokumenMode = false;
+    render();
+    return;
+  }
+
+  // 5. Jika sedang tidak di tampilan 'home' pada tab saat ini (misal refresh langsung), kembalikan ke 'home'
+  if (state.user && state.view !== 'home') {
+    state.view = 'home';
+    state.editProfilMode = false;
+    state.editDokumenMode = false;
+    render();
+    try { window.history.pushState({ gwkApp: true, depth: 0 }, '', window.location.href); } catch (e) {}
+    return;
+  }
+
+  // 6. Sudah di halaman awal -> tampilkan peringatan konfirmasi keluar aplikasi
+  openExitConfirmModal();
+});
+
 // Kompresi gambar Canvas -> JPEG quality 0.6
 function compressImage(file, maxWidth = 1024, quality = 0.6) {
   return new Promise((resolve, reject) => {
@@ -695,7 +840,7 @@ function emptyState(text) {
 }
 
 // =====================================================================
-// 6. AUTH HANDLERS
+// 6. AUTH HANDLERS & NAVIGASI VIEW
 // =====================================================================
 async function handleLogin(e) {
   e.preventDefault();
@@ -719,6 +864,7 @@ async function handleLogin(e) {
   state.tab = isSuperadmin() ? 'guru' : 'forum';
   state.view = 'home';
   state.filterGuruId = 'ALL';
+  resetNavStack();
   showToast(`Selamat datang, ${foundUser.name}`);
   render();
 }
@@ -726,6 +872,7 @@ async function handleLogin(e) {
 function handleLogout() {
   state.user = null;
   localStorage.removeItem('gwk_session');
+  resetNavStack();
   render();
 }
 
@@ -737,8 +884,37 @@ function toggleDark() {
 }
 
 function switchTab(t) {
+  const next = { tab: t, view: 'home', selectedSiswaId: state.selectedSiswaId, detailTab: state.detailTab };
+  pushRoute(next);
   state.tab = t;
   state.view = 'home';
+  state.editProfilMode = false;
+  state.editDokumenMode = false;
+  render();
+}
+
+function openManageSiswa() {
+  const next = { tab: state.tab, view: 'manage_siswa', selectedSiswaId: state.selectedSiswaId, detailTab: state.detailTab };
+  pushRoute(next);
+  state.view = 'manage_siswa';
+  render();
+}
+
+function openDetailSiswa(siswaId) {
+  const next = { tab: state.tab, view: 'detail_siswa', selectedSiswaId: siswaId, detailTab: 'profil' };
+  pushRoute(next);
+  state.selectedSiswaId = siswaId;
+  state.detailTab = 'profil';
+  state.view = 'detail_siswa';
+  state.editProfilMode = false;
+  state.editDokumenMode = false;
+  render();
+}
+
+function switchDetailTab(dTab) {
+  const next = { tab: state.tab, view: state.view, selectedSiswaId: state.selectedSiswaId, detailTab: dTab };
+  pushRoute(next);
+  state.detailTab = dTab;
   state.editProfilMode = false;
   state.editDokumenMode = false;
   render();
@@ -1058,7 +1234,7 @@ function renderDaftarSiswa() {
           <select onchange="state.selectedYear=Number(this.value);render()" class="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-xs font-semibold">
             ${years.map(y => `<option value="${y}" ${y === state.selectedYear ? 'selected' : ''}>${y}/${y + 1}</option>`).join('')}
           </select>
-          <button onclick="state.view='manage_siswa';render()" class="px-3.5 py-2 rounded-xl bg-primary text-white text-xs font-semibold flex items-center gap-1.5">
+          <button onclick="openManageSiswa()" class="px-3.5 py-2 rounded-xl bg-primary text-white text-xs font-semibold flex items-center gap-1.5">
             <i data-lucide="settings-2" class="w-4 h-4"></i> Kelola Data
           </button>
         </div>
@@ -1071,7 +1247,7 @@ function renderDaftarSiswa() {
             const barColor = pct < 40 ? 'bg-red-500' : pct < 80 ? 'bg-amber-500' : 'bg-emerald-500';
             const initials = (s.nama || 'S').split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
             return `
-              <div onclick="state.selectedSiswaId='${s.id}';state.detailTab='profil';state.view='detail_siswa';render()" class="m3-card m3-card-interactive p-4 cursor-pointer hover:border-primary/40 space-y-3">
+              <div onclick="openDetailSiswa('${s.id}')" class="m3-card m3-card-interactive p-4 cursor-pointer hover:border-primary/40 space-y-3">
                 <div class="flex items-center gap-3.5">
                   ${s.foto ? `<img src="${s.foto}" class="w-12 h-12 rounded-2xl object-cover shadow-sm"/>` : `<div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-500 text-white font-bold flex items-center justify-center shadow-sm">${initials}</div>`}
                   <div class="min-w-0 flex-1">
@@ -1107,7 +1283,7 @@ function renderManageSiswa() {
   return `
     <div class="space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <button onclick="state.view='home';render()" class="flex items-center gap-1 text-sm font-semibold text-primary">
+        <button onclick="window.history.back()" class="flex items-center gap-1 text-sm font-semibold text-primary">
           <i data-lucide="arrow-left" class="w-4 h-4"></i> Kembali
         </button>
         <div class="flex flex-wrap items-center gap-2">
@@ -1390,13 +1566,13 @@ function renderDetailSiswa() {
     <div class="space-y-4">
       <div class="m3-card p-3.5 flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2">
-          <button onclick="state.view='home';state.editProfilMode=false;state.editDokumenMode=false;render()" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"><i data-lucide="arrow-left" class="w-5 h-5"></i></button>
+          <button onclick="window.history.back()" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"><i data-lucide="arrow-left" class="w-5 h-5"></i></button>
           <div>
             <h3 class="font-bold text-sm">${escapeHtml(s.nama)}</h3>
             <p class="text-[11px] text-slate-500">${escapeHtml(s.kelas)} • NISN: ${escapeHtml(s.nisn)}</p>
           </div>
         </div>
-        <select onchange="state.detailTab=this.value;state.editProfilMode=false;state.editDokumenMode=false;render()" class="px-3 py-1.5 rounded-xl bg-primaryContainer text-primary text-xs font-bold">
+        <select onchange="switchDetailTab(this.value)" class="px-3 py-1.5 rounded-xl bg-primaryContainer text-primary text-xs font-bold">
           <option value="profil" ${state.detailTab === 'profil' ? 'selected' : ''}>Profil</option>
           <option value="catatan" ${state.detailTab === 'catatan' ? 'selected' : ''}>Catatan</option>
           <option value="dokumen" ${state.detailTab === 'dokumen' ? 'selected' : ''}>Dokumen</option>
@@ -2120,6 +2296,7 @@ async function generatePDF() {
     showToast('Gagal membuat PDF. Pastikan pdf-generator.js sudah dimuat.');
   }
 }
+
 // =====================================================================
 // 14. BOOTSTRAP APLIKASI & SERVICE WORKER
 // =====================================================================
@@ -2129,6 +2306,7 @@ async function generatePDF() {
   }
   await seedLocalIfEmpty();
   await loadAllStateFromIDB();
+  resetNavStack();
   render();
   if (sb && navigator.onLine) {
     syncNow(true);
