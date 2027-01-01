@@ -285,7 +285,7 @@ function openExitConfirmModal() {
         </div>
         <div class="space-y-1">
           <h3 class="font-bold text-base">Logout dari Akun?</h3>
-          <p class="text-xs text-slate-500 dark:text-slate-400">Anda sudah berada di halaman awal. Apakah Anda yakin ingin logout dan kembali ke halaman login?</p>
+          <p class="text-xs text-slate-500 dark:text-slate-400">Anda sudah berada di halaman awal. Apakah Anda yakin ingin logout dan kembali ke halaman login? atau <b>Klik Tombol Kembali seklai lagi untuk keluar tanpa Logout</b>.</p>
         </div>
         <div class="flex gap-2.5 pt-1">
           <button type="button" onclick="cancelExitApp()" class="flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition">Batal</button>
@@ -773,11 +773,6 @@ function renderLogin() {
           </div>
           <button type="submit" class="w-full py-3 rounded-2xl btn-primary-grad font-bold text-sm">Masuk Aplikasi</button>
         </form>
-        <div class="text-[11px] text-center text-slate-500 dark:text-slate-400 bg-slate-50/90 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-700/60 rounded-2xl p-3 space-y-1">
-          <div class="font-bold text-slate-600 dark:text-slate-300">Akun Demo Offline</div>
-          <div>Admin (<b>superadmin</b> / <b>123</b>) • Guru (<b>guru</b> / <b>123</b>)</div>
-          <div>Siswa (<b>0081234567</b> / <b>123</b>)</div>
-        </div>
       </div>
       <p class="mt-6 text-[11px] font-medium text-slate-400">${window.APP_CONFIG.APP_COPYRIGHT}</p>
     </div>
